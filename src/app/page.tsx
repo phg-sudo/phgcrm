@@ -688,11 +688,38 @@ export default function HomePage() {
     }
     function toggleExpand(id: string) { el('exp-'+id)?.classList.toggle('open') }
 
-    // ── Boot ─────────────────────────────────────────────────────────
+    // ── Integration status ──────────────────────────────────────────
+    function updateIntegrationBadges() {
+      const gmailConnected = localStorage.getItem('phg_gmail_connected') === 'true'
+      const msConnected = localStorage.getItem('phg_microsoft_connected') === 'true'
+      const gmailBadge = el('gmail-badge')
+      const calBadge = el('cal-badge')
+      const msBadge = el('ms-badge')
+      if (gmailBadge) { gmailBadge.textContent = gmailConnected ? '✓ Connected' : 'Not connected'; gmailBadge.className = gmailConnected ? 'ibadge ibadge-ok' : 'ibadge ibadge-idle' }
+      if (calBadge) { calBadge.textContent = gmailConnected ? '✓ Connected' : 'Not connected'; calBadge.className = gmailConnected ? 'ibadge ibadge-ok' : 'ibadge ibadge-idle' }
+      if (msBadge) { msBadge.textContent = msConnected ? '✓ Connected' : 'Not connected'; msBadge.className = msConnected ? 'ibadge ibadge-ok' : 'ibadge ibadge-idle' }
+    }
+
+    // Check if we just came back from an OAuth redirect
+    const urlParams = new URLSearchParams(window.location.search)
+    const integration = urlParams.get('integration')
+    const status = urlParams.get('status')
+    if (integration && status === 'connected') {
+      if (integration === 'gmail') {
+        localStorage.setItem('phg_gmail_connected', 'true')
+        toast('Gmail & Google Calendar connected ✓', 'green')
+      }
+      if (integration === 'onenote') {
+        localStorage.setItem('phg_microsoft_connected', 'true')
+        toast('OneNote & Microsoft connected ✓', 'green')
+      }
+      // Clean up URL without reload
+      window.history.replaceState({}, '', '/')
+    }
     const saved=localStorage.getItem('phg_contacts')
     if(saved) CONTACTS=JSON.parse(saved).map(scoreContact)
     if(anthropicKey){const cb=el('claude-badge');if(cb){cb.textContent='✓ Configured';cb.className='ibadge ibadge-ok'}}
-    renderAll(); updateTime(); setInterval(updateTime,30000)
+    renderAll(); updateTime(); updateIntegrationBadges(); setInterval(updateTime,30000)
 
   }, [])
 
@@ -902,9 +929,9 @@ export default function HomePage() {
           <div className="settings-block">
             <div className="settings-title">Integrations</div>
             <div className="settings-desc">Connect data sources to auto-sync contacts and interaction history.</div>
-            <div className="int-row"><div className="int-icon" style={{background:'#EA4335',color:'#fff'}}>G</div><div className="int-info"><div className="int-name">Gmail</div><div className="int-desc">Pull last email date, response rate, direction</div></div><span className="ibadge ibadge-idle">Not connected</span><a href="/api/auth/gmail" className="btn btn-sm">Connect</a></div>
-            <div className="int-row"><div className="int-icon" style={{background:'#0078D4',color:'#fff'}}>O</div><div className="int-info"><div className="int-name">OneNote</div><div className="int-desc">Parse meeting notes → extract context, sentiment, last-contact date</div></div><span className="ibadge ibadge-idle">Not connected</span><a href="/api/auth/microsoft" className="btn btn-sm">Connect</a></div>
-            <div className="int-row"><div className="int-icon" style={{background:'#1a73e8',color:'#fff'}}>C</div><div className="int-info"><div className="int-name">Google Calendar</div><div className="int-desc">Sync last meeting date, flag already-booked contacts</div></div><span className="ibadge ibadge-idle">Not connected</span><a href="/api/auth/gmail" className="btn btn-sm">Connect</a></div>
+            <div className="int-row"><div className="int-icon" style={{background:'#EA4335',color:'#fff'}}>G</div><div className="int-info"><div className="int-name">Gmail</div><div className="int-desc">Pull last email date, response rate, direction</div></div><span className="ibadge ibadge-idle" id="gmail-badge">Not connected</span><a href="/api/auth/gmail" className="btn btn-sm">Connect</a></div>
+            <div className="int-row"><div className="int-icon" style={{background:'#0078D4',color:'#fff'}}>O</div><div className="int-info"><div className="int-name">OneNote</div><div className="int-desc">Parse meeting notes → extract context, sentiment, last-contact date</div></div><span className="ibadge ibadge-idle" id="ms-badge">Not connected</span><a href="/api/auth/microsoft" className="btn btn-sm">Connect</a></div>
+            <div className="int-row"><div className="int-icon" style={{background:'#1a73e8',color:'#fff'}}>C</div><div className="int-info"><div className="int-name">Google Calendar</div><div className="int-desc">Sync last meeting date, flag already-booked contacts</div></div><span className="ibadge ibadge-idle" id="cal-badge">Not connected</span><a href="/api/auth/gmail" className="btn btn-sm">Connect</a></div>
             <div className="int-row"><div className="int-icon" style={{background:'var(--bg3)',color:'var(--gold)',border:'1px solid var(--gold-dim2)'}}>CL</div><div className="int-info"><div className="int-name">Clay</div><div className="int-desc">Webhook receiver — enriched contact data, LinkedIn activity, net worth</div></div><span className="ibadge ibadge-idle">Webhook ready</span><button className="btn btn-sm" onClick={()=>(window as any).__phg?.comingSoon('Clay webhook')}>Configure</button></div>
             <div className="int-row"><div className="int-icon" style={{background:'#FF6B35',color:'#fff'}}>GH</div><div className="int-info"><div className="int-name">GoHighLevel</div><div className="int-desc">Contact books call via GHL → auto-update status to Booked</div></div><span className="ibadge ibadge-idle">Webhook ready</span><button className="btn btn-sm" onClick={()=>(window as any).__phg?.comingSoon('GHL webhook')}>Configure</button></div>
             <div className="int-row"><div className="int-icon" style={{background:'var(--bg3)',color:'var(--gold)',border:'1px solid var(--gold-dim2)'}}>AI</div><div className="int-info"><div className="int-name">Anthropic Claude</div><div className="int-desc">AI message drafting — claude-sonnet-4-20250514</div></div><span className="ibadge" id="claude-badge">Not configured</span><button className="btn btn-sm" onClick={()=>(window as any).__phg?.openApiKey()}>Set key</button></div>
