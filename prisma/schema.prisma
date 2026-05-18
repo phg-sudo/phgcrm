@@ -1,0 +1,238 @@
+// PHG Relationship Intelligence — Database Schema
+// Prisma ORM | SQLite (dev) → PostgreSQL (production)
+// Run: npx prisma db push && npx prisma generate
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────────
+// CONTACTS — core relationship records
+// ─────────────────────────────────────────────────────────────────
+model Contact {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Identity
+  name          String
+  email         String?  @unique
+  phone         String?
+  company       String?
+  role          String?
+  industry      String?
+  location      String?
+  linkedinUrl   String?
+  twitterHandle String?
+  avatarUrl     String?
+
+  // Relationship Intelligence
+  sourceFolder      String   @default("Unknown")
+  folderWarmthScore Float    @default(50)
+  relationshipStage String   @default("cold")   // cold | warm | active | client | partner
+  trustLevel        Float    @default(50)
+  preferredChannel  String?                     // email | text | call | linkedin
+  communicationStyle String?                    // formal | casual | peer
+
+  // Interaction History
+  lastContactDate      DateTime?
+  lastContactChannel   String?                  // email | text | call | meeting | linkedin
+  lastContactDirection String?                  // sent | received
+  interactionCount     Int      @default(0)
+  responseRate         Float?
+  avgResponseDays      Float?
+  meetingCount         Int      @default(0)
+
+  // Notes & Context
+  lastNoteText      String?
+  lastNoteSentiment Float?                      // -1 to 1
+  lastNoteDate      DateTime?
+  personalNotes     String?
+  sharedInterests   String?
+  keyTopicsDiscussed String?                    // JSON array stored as string
+
+  // Enrichment Signals
+  estimatedNetWorth String?                     // <500k | 500k-1m | 1m-5m | 5m+ | 10m+
+  realEstateOwner   Boolean  @default(false)
+  businessOwner     Boolean  @default(false)
+  investorStatus    String?                     // passive | active | none
+  taxComplexity     String?                     // low | medium | high
+  companySize       String?
+  dealActivity      String?
+
+  // AI Scores (0–100)
+  engagementScore       Float @default(50)
+  clientPotentialScore  Float @default(50)
+  referralScore         Float @default(50)
+  relationshipScore     Float @default(50)
+  topicRelevanceScore   Float @default(50)
+  linkedinActivityScore Float @default(30)
+
+  // Recommendations
+  recommendedChannel  String?
+  recommendedTiming   String?
+  recommendedAngle    String?
+  draftMessage        String?
+  draftMessageChannel String?
+  draftGeneratedAt    DateTime?
+  draftNeedsReview    Boolean  @default(false)
+
+  // Pipeline
+  status            String   @default("active")  // active | cold | warm | booked | client | archived
+  estimatedLTV      Float?
+  closeProbability  Float?
+  expectedCloseDate DateTime?
+
+  // Data Quality
+  lastScoredAt    DateTime?
+  lastSyncedAt    DateTime?
+  dataFreshness   String?                         // green | amber | red
+  dataWarnings    String?                         // JSON array
+
+  // Relations
+  notes        Note[]
+  interactions Interaction[]
+  scoringLogs  ScoringLog[]
+  outreachLogs OutreachLog[]
+  tags         ContactTag[]
+
+  @@index([sourceFolder])
+  @@index([engagementScore])
+  @@index([lastContactDate])
+  @@index([status])
+}
+
+// ─────────────────────────────────────────────────────────────────
+// NOTES — meeting notes, OneNote entries, manual context
+// ─────────────────────────────────────────────────────────────────
+model Note {
+  id        String   @id @default(cuid())
+  contactId String
+  contact   Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  source    String                              // onenote | manual | email | call-log | import
+  content   String
+  sentiment Float?                              // -1 to 1
+  topics    String?                             // JSON array
+  createdAt DateTime @default(now())
+  noteDate  DateTime
+
+  @@index([contactId])
+  @@index([source])
+}
+
+// ─────────────────────────────────────────────────────────────────
+// INTERACTIONS — every touchpoint logged
+// ─────────────────────────────────────────────────────────────────
+model Interaction {
+  id        String   @id @default(cuid())
+  contactId String
+  contact   Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  channel   String                              // email | text | call | meeting | linkedin
+  direction String                              // sent | received
+  outcome   String?                             // replied | no-response | booked | converted
+  summary   String?
+  occurredAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([contactId])
+  @@index([occurredAt])
+}
+
+// ─────────────────────────────────────────────────────────────────
+// SCORING LOG — audit trail of every scoring run
+// ─────────────────────────────────────────────────────────────────
+model ScoringLog {
+  id                String   @id @default(cuid())
+  contactId         String
+  contact           Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  scoredAt          DateTime @default(now())
+  engagementScore   Float
+  clientScore       Float
+  referralScore     Float
+  relationshipScore Float
+  triggeredBy       String                      // cron | webhook | manual | import
+
+  @@index([contactId])
+  @@index([scoredAt])
+}
+
+// ─────────────────────────────────────────────────────────────────
+// OUTREACH LOG — every message sent or attempted
+// ─────────────────────────────────────────────────────────────────
+model OutreachLog {
+  id        String   @id @default(cuid())
+  contactId String
+  contact   Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  channel   String
+  message   String
+  sentAt    DateTime
+  outcome   String?                             // sent | replied | booked | no-response
+  updatedAt DateTime @updatedAt
+
+  @@index([contactId])
+  @@index([sentAt])
+}
+
+// ─────────────────────────────────────────────────────────────────
+// TAGS — flexible contact tagging
+// ─────────────────────────────────────────────────────────────────
+model Tag {
+  id       String       @id @default(cuid())
+  name     String       @unique
+  color    String       @default("#C9A84C")
+  contacts ContactTag[]
+}
+
+model ContactTag {
+  contactId String
+  tagId     String
+  contact   Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  tag       Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([contactId, tagId])
+}
+
+// ─────────────────────────────────────────────────────────────────
+// INTEGRATION STATUS — connection health per data source
+// ─────────────────────────────────────────────────────────────────
+model IntegrationStatus {
+  id         String    @id @default(cuid())
+  name       String    @unique                 // gmail | onenote | calendar | clay | ghl | linkedin
+  status     String    @default("disconnected") // connected | error | disconnected | syncing
+  lastSyncAt DateTime?
+  errorMsg   String?
+  metadata   String?                           // JSON — tokens, channel IDs, etc (encrypted in prod)
+  updatedAt  DateTime  @updatedAt
+}
+
+// ─────────────────────────────────────────────────────────────────
+// SETTINGS — app-wide configuration
+// ─────────────────────────────────────────────────────────────────
+model AppSettings {
+  id    String @id @default(cuid())
+  key   String @unique
+  value String                               // JSON value
+
+  @@index([key])
+}
+
+// ─────────────────────────────────────────────────────────────────
+// WEBHOOKS — incoming webhook log (Clay, GHL, etc.)
+// ─────────────────────────────────────────────────────────────────
+model WebhookLog {
+  id          String   @id @default(cuid())
+  source      String                         // clay | ghl | custom
+  payload     String                         // raw JSON
+  processed   Boolean  @default(false)
+  processedAt DateTime?
+  error       String?
+  receivedAt  DateTime @default(now())
+
+  @@index([source])
+  @@index([processed])
+}
