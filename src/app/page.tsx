@@ -454,7 +454,7 @@ export default function HomePage() {
         </aside>
 
         {/* Main */}
-        <main style={{ minWidth:0 }}>
+      <main style={{ minWidth:0 }} className="main-content">
           {/* Mobile header */}
           <div className="mobile-header">
             <button onClick={() => setSidebarOpen(true)} style={{ background:'none', border:'none', cursor:'pointer', color:'var(--text)', padding:4 }}>
