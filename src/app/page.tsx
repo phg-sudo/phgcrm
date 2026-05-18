@@ -369,7 +369,8 @@ export default function HomePage() {
       <ToastProvider />
 
       <style>{`
-        .app { display:grid; grid-template-columns:240px 1fr; min-height:100vh; }
+      .app { display:grid; grid-template-columns:240px 1fr; min-height:100vh; width:100%; }
+        .main-content { min-width:0; width:100%; overflow-x:hidden; }
         .sidebar { background:var(--card); border-right:1px solid var(--border); display:flex; flex-direction:column; position:sticky; top:0; height:100vh; overflow-y:auto; z-index:20; }
         .mobile-header { display:none; }
         .contact-card-row:hover { background:rgba(255,255,255,0.01); }
