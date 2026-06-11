@@ -1378,6 +1378,17 @@ export default function HomePage() {
             <div className="analytics-card"><div className="analytics-title">Decay distribution</div><div className="decay-dist" id="an-decay-dist"></div></div>
             <div className="analytics-card"><div className="analytics-title">Top client potential</div><div id="an-top-clients"></div></div>
           </div>
+          <div className="analytics-card" style={{marginTop:0}}>
+            <div className="analytics-title">Decay thresholds</div>
+            <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:10}}>
+              {[['30d','Amber flag','var(--gold)'],['60d','Alert','var(--amber)'],['90d','Re-engage now','var(--red)'],['150d','Move to cold','var(--red)']].map(([d,l,c])=>(
+                <div key={d} style={{background:'var(--bg2)',border:'1.5px solid var(--border)',borderRadius:'var(--rs)',padding:'14px 12px',textAlign:'center'}}>
+                  <div style={{fontSize:22,fontWeight:700,color:c as string}}>{d}</div>
+                  <div style={{fontSize:12,color:'var(--text3)',marginTop:4,fontWeight:500}}>{l}</div>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
 
         {/* AI Drafts */}
@@ -1453,15 +1464,6 @@ export default function HomePage() {
             <div className="int-row"><div className="int-icon" style={{background:'#1a73e8',color:'#fff'}}>C</div><div className="int-info"><div className="int-name">Google Contacts</div><div className="int-desc">Auto-sync every hour · new contacts added automatically · push CRM contacts back</div><div style={{fontSize:10,color:'var(--text3)',marginTop:2}} id="last-sync-label">Last sync: checking...</div></div><span className="ibadge ibadge-idle" id="gcontacts-badge">Not connected</span><button className="btn btn-sm" onClick={()=>(window as any).__phg?.manualSync()}>Sync now</button></div>
             <div className="int-row"><div className="int-icon" style={{background:'#1a73e8',color:'#fff'}}>C</div><div className="int-info"><div className="int-name">Google Calendar</div><div className="int-desc">Sync last meeting date, flag already-booked contacts</div></div><span className="ibadge ibadge-idle" id="cal-badge">Not connected</span><a href="/api/auth/gmail" className="btn btn-sm">Connect</a></div>
             <div className="int-row"><div className="int-icon" style={{background:'var(--bg3)',color:'var(--gold)',border:'1px solid var(--gold-dim2)'}}>AI</div><div className="int-info"><div className="int-name">Anthropic Claude</div><div className="int-desc">AI message drafting — claude-sonnet-4-20250514</div></div><span className="ibadge" id="claude-badge">Not configured</span><button className="btn btn-sm" onClick={()=>(window as any).__phg?.openApiKey()}>Set key</button></div>
-          </div>
-          <div className="settings-block">
-            <div className="settings-title">Decay thresholds</div>
-            <div className="settings-desc">Contacts are flagged when they cross these thresholds.</div>
-            <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:10}}>
-              {[['30d','Amber flag','var(--gold)'],['60d','Alert','var(--amber)'],['90d','Re-engage draft','var(--red)'],['150d','Move to cold','var(--red)']].map(([d,l,c])=>(
-                <div key={d} style={{background:'var(--bg3)',borderRadius:'var(--rs)',padding:12,textAlign:'center'}}><div style={{fontSize:20,fontWeight:300,color:c}}>{d}</div><div style={{fontSize:10,color:'var(--text3)',marginTop:3}}>{l}</div></div>
-              ))}
-            </div>
           </div>
           <div className="settings-block">
             <div className="settings-title">User Management</div>
