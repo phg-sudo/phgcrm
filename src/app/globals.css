@@ -1023,3 +1023,58 @@ input[type=range]::-webkit-slider-thumb {
   .cc-days { display: none; }
   body { font-size: 14px; }
 }
+
+/* ════════════════════════════════════════
+   INTEGRATION ROW FIXES
+════════════════════════════════════════ */
+.int-row {
+  display: flex !important;
+  align-items: center !important;
+  gap: 14px !important;
+  padding: 14px 0 !important;
+  border-bottom: 1px solid var(--border) !important;
+  flex-wrap: nowrap !important;
+}
+
+.int-row:last-child { border-bottom: none !important; padding-bottom: 0 !important; }
+
+.int-info {
+  flex: 1 !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+}
+
+.int-name {
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  color: var(--text) !important;
+  white-space: nowrap !important;
+}
+
+.int-desc {
+  font-size: 12px !important;
+  color: var(--text3) !important;
+  margin-top: 2px !important;
+  white-space: normal !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+.ibadge {
+  flex-shrink: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* ── Settings block padding fix ── */
+.settings-block { padding: 20px 22px !important; }
+
+/* ── Analytics card full width when standalone ── */
+.analytics-card { margin-bottom: 0; }
+
+/* ── Decay threshold grid responsive ── */
+@media(max-width: 640px) {
+  .int-row { flex-wrap: wrap !important; gap: 8px !important; }
+  .int-row .btn { width: 100% !important; justify-content: center !important; }
+  .strip { grid-template-columns: 1fr 1fr !important; }
+  [style*="repeat(4,1fr)"] { grid-template-columns: 1fr 1fr !important; }
+}
