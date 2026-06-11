@@ -1039,8 +1039,11 @@ export default function HomePage() {
 
     // ── Logout ──────────────────────────────────────────────────────
     async function logout() {
-      await fetch('/api/auth/logout', { method: 'POST' })
-      window.location.href = '/login'
+      try {
+        await fetch('/api/auth/logout', { method: 'POST' })
+      } catch(e) {}
+      localStorage.clear()
+      window.location.replace('/login')
     }
 
     // ── Settings sync to DB ─────────────────────────────────────────
