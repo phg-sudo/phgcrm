@@ -433,20 +433,20 @@ export default function HomePage() {
       const rec = recommendChannel(c)
       const body = el('detail-body'); if(!body) return
       body.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:18px">
-          <div style="display:flex;gap:13px;align-items:center">
-            <div class="cc-av" style="width:48px;height:48px;font-size:16px;background:${fc.bg};color:${fc.fg}">${initials}</div>
-            <div>
-              <div style="font-family:'DM Serif Display',serif;font-size:20px;color:var(--text);letter-spacing:-0.3px">${esc(c.name)}</div>
-              <div style="font-size:12px;color:var(--text3);margin-top:2px">${esc(c.title||'')}${c.title&&c.company?' · ':''}${esc(c.company||'')}</div>
-              <div style="margin-top:5px;display:flex;gap:5px;flex-wrap:wrap">
+        <div class="detail-header-row" style="margin-bottom:18px">
+          <div style="display:flex;gap:13px;align-items:center;min-width:0">
+            <div class="cc-av" style="width:48px;height:48px;font-size:16px;background:${fc.bg};color:${fc.fg};flex-shrink:0">${initials}</div>
+            <div style="min-width:0">
+              <div style="font-size:20px;font-weight:700;color:var(--text);letter-spacing:-0.3px">${esc(c.name)}</div>
+              <div style="font-size:13px;color:var(--text3);margin-top:2px">${esc(c.title||'')}${c.title&&c.company?' · ':''}${esc(c.company||'')}</div>
+              <div style="margin-top:6px;display:flex;gap:5px;flex-wrap:wrap">
                 <span class="tag" style="background:${fc.bg};color:${fc.fg}">${esc(c.sourceFolder||'–')}</span>
                 <span class="tag tag-${c.daysSince<=30?'green':c.daysSince<=60?'gold':c.daysSince<=90?'amber':'red'}">${c.daysSince>=999?'No contact date':c.daysSince+'d ago'}</span>
                 ${c.status?`<span class="tag tag-blue">${esc(c.status)}</span>`:''}
               </div>
             </div>
           </div>
-          <button class="btn btn-ghost btn-sm" onclick="window.__phg.closeDetail()">✕</button>
+          <button class="btn btn-ghost btn-sm" style="width:32px;height:32px;padding:0;display:flex;align-items:center;justify-content:center" onclick="window.__phg.closeDetail()">✕</button>
         </div>
         <div class="detail-section">
           <div class="detail-section-title">AI scores</div>
@@ -789,14 +789,14 @@ export default function HomePage() {
       const assignedTags: string[] = contact?.tags || []
       wrap.innerHTML = `
         <div style="margin-bottom:8px">
-          <div style="font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:0.1em;margin-bottom:6px">Tags / Groups</div>
-          <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px">
+          <div class="detail-section-title">Tags / Groups</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">
             ${assignedTags.length ? assignedTags.map((t:string) => `
-              <span style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:99px;background:var(--gold-dim);color:var(--gold);font-size:10px;font-weight:500">
+              <span style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:99px;background:var(--gold-dim);color:var(--gold);font-size:11px;font-weight:600">
                 ${esc(t)} <span style="cursor:pointer;opacity:0.6" onclick="window.__phg.removeTag('${contactId}','${t}')">✕</span>
-              </span>`).join('') : '<span style="font-size:11px;color:var(--text3)">No tags yet</span>'}
+              </span>`).join('') : '<span style="font-size:13px;color:var(--text3)">No tags yet</span>'}
           </div>
-          <select onchange="window.__phg.addTag('${contactId}', this.value, this)" style="padding:5px 8px;background:var(--bg3);border:1px solid var(--border2);border-radius:var(--rs);color:var(--text2);font-size:11px;font-family:\'DM Sans\',sans-serif;outline:none;cursor:pointer">
+          <select class="tag-select-row" onchange="window.__phg.addTag('${contactId}', this.value, this)">
             <option value="">+ Add tag...</option>
             ${ALL_TAGS.filter((t:any) => !assignedTags.includes(t.name)).map((t:any) => `<option value="${t.id}|${esc(t.name)}">${esc(t.name)}</option>`).join('')}
           </select>
@@ -887,9 +887,9 @@ export default function HomePage() {
               ${t.due_date ? `<span style="font-size:10px;color:${t.due_date<today?'var(--red)':'var(--text3)'}">${t.due_date}</span>` : ''}
               <button class="btn btn-ghost btn-sm" style="padding:2px 6px" onclick="window.__phg.deleteTask('${t.id}')">✕</button>
             </div>`).join('') : '<div style="font-size:11px;color:var(--text3);margin-bottom:6px">No tasks</div>'}
-          <div style="display:flex;gap:6px;margin-top:8px">
-            <input type="text" id="new-task-title-${contactId}" placeholder="Add a task..." style="flex:1;padding:5px 8px;background:var(--bg3);border:1px solid var(--border2);border-radius:var(--rs);color:var(--text);font-size:11px;font-family:'DM Sans',sans-serif;outline:none" onkeydown="if(event.key==='Enter')window.__phg.addTask('${contactId}')">
-            <input type="date" id="new-task-date-${contactId}" style="padding:5px 8px;background:var(--bg3);border:1px solid var(--border2);border-radius:var(--rs);color:var(--text2);font-size:11px;outline:none">
+          <div class="task-input-row">
+            <input type="text" id="new-task-title-${contactId}" placeholder="Add a task..." onkeydown="if(event.key==='Enter')window.__phg.addTask('${contactId}')">
+            <input type="date" id="new-task-date-${contactId}">
             <button class="btn btn-sm" onclick="window.__phg.addTask('${contactId}')">Add</button>
           </div>
         </div>`
@@ -949,12 +949,12 @@ export default function HomePage() {
                 <div style="font-size:10px;color:var(--text3)">${new Date(i.occurred_at).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}</div>
               </div>
             </div>`).join('') : '<div style="font-size:11px;color:var(--text3)">No interactions logged yet. Mark as contacted to start building the timeline.</div>'}
-          <div style="margin-top:10px">
-            <select id="new-int-type-${contactId}" style="padding:5px 8px;background:var(--bg3);border:1px solid var(--border2);border-radius:var(--rs);color:var(--text2);font-size:11px;font-family:'DM Sans',sans-serif;outline:none;margin-right:5px">
+          <div class="task-input-row">
+            <select id="new-int-type-${contactId}" class="tag-select-row" style="flex:0 0 110px;padding:8px 10px;background:var(--bg2);border:1.5px solid var(--border2);border-radius:var(--rs);color:var(--text2);font-size:13px;font-family:inherit;outline:none">
               <option value="note">Note</option><option value="email">Email</option><option value="call">Call</option><option value="text">Text</option><option value="meeting">Meeting</option><option value="linkedin">LinkedIn</option>
             </select>
-            <input type="text" id="new-int-note-${contactId}" placeholder="What happened?" style="width:calc(100% - 160px);padding:5px 8px;background:var(--bg3);border:1px solid var(--border2);border-radius:var(--rs);color:var(--text);font-size:11px;font-family:'DM Sans',sans-serif;outline:none">
-            <button class="btn btn-sm" style="margin-left:5px" onclick="window.__phg.logInteraction('${contactId}')">Log</button>
+            <input type="text" id="new-int-note-${contactId}" placeholder="What happened?">
+            <button class="btn btn-sm" onclick="window.__phg.logInteraction('${contactId}')">Log</button>
           </div>`
       } catch(e) { wrap.innerHTML = '<div style="font-size:11px;color:var(--text3)">Could not load timeline.</div>' }
     }
