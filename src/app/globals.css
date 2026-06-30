@@ -1078,3 +1078,97 @@ input[type=range]::-webkit-slider-thumb {
   .strip { grid-template-columns: 1fr 1fr !important; }
   [style*="repeat(4,1fr)"] { grid-template-columns: 1fr 1fr !important; }
 }
+
+/* ════════════════════════════════════════
+   DETAIL MODAL FIXES — buttons, close icon, task input
+════════════════════════════════════════ */
+
+/* Close button (✕) should be small and square, not full width */
+.modal .btn-ghost.btn-sm {
+  width: auto !important;
+  min-width: 32px !important;
+  padding: 6px 10px !important;
+  flex-shrink: 0 !important;
+}
+
+/* Generic guard: buttons inside flex rows never stretch unless explicitly told to */
+.modal button.btn,
+.modal a.btn {
+  width: auto;
+  flex-shrink: 0;
+}
+
+/* Follow-up task input row — proper sizing, no overflow */
+.task-input-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.task-input-row input[type="text"] {
+  flex: 1 1 160px;
+  min-width: 0;
+  padding: 8px 12px;
+  background: var(--bg2);
+  border: 1.5px solid var(--border2);
+  border-radius: var(--rs);
+  color: var(--text);
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+}
+
+.task-input-row input[type="text"]:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px var(--blue-dim);
+}
+
+.task-input-row input[type="date"] {
+  flex: 0 0 140px;
+  padding: 8px 10px;
+  background: var(--bg2);
+  border: 1.5px solid var(--border2);
+  border-radius: var(--rs);
+  color: var(--text2);
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+}
+
+.task-input-row button.btn {
+  flex: 0 0 auto;
+  padding: 8px 16px;
+}
+
+/* Tag select dropdown — contained size */
+.tag-select-row select {
+  padding: 6px 10px;
+  background: var(--bg2);
+  border: 1.5px solid var(--border2);
+  border-radius: var(--rs);
+  color: var(--text2);
+  font-size: 12px;
+  font-family: inherit;
+  outline: none;
+  cursor: pointer;
+  max-width: 220px;
+}
+
+/* Detail header row containing name + close button */
+.detail-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.detail-header-row > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.detail-header-row .btn-ghost {
+  flex-shrink: 0;
+}
