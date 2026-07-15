@@ -2,9 +2,9 @@ export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
+import { smartUpsertContact } from '@/lib/dedup'
+import { syncCalendarContacts } from '../../calendar-sync/route'
 
-// Vercel cron calls this every hour
-// Secured by CRON_SECRET env var
 export async function GET(req: NextRequest) {
   const authHeader = req.headers.get('authorization')
   if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
@@ -14,7 +14,6 @@ export async function GET(req: NextRequest) {
   const results: any[] = []
 
   try {
-    // Get all users who have Google tokens stored
     const { data: tokenRows } = await supabase
       .from('crm_settings')
       .select('user_id, value')
@@ -53,7 +52,7 @@ export async function GET(req: NextRequest) {
           }
         }
 
-        // Pull contacts from Google
+        // ── Google Contacts sync ──────────────────────────────────
         const gcRes = await fetch(
           'https://people.googleapis.com/v1/people/me/connections?personFields=names,emailAddresses,phoneNumbers,organizations,urls,biographies&pageSize=1000',
           { headers: { 'Authorization': `Bearer ${tokens.access_token}` } }
@@ -61,62 +60,55 @@ export async function GET(req: NextRequest) {
         const gcData = await gcRes.json()
         if (!gcRes.ok) throw new Error(gcData.error?.message || 'Google API error')
 
-        const googleContacts = (gcData.connections || []).map((p: any) => ({
-          name: p.names?.[0]?.displayName || '',
-          email: p.emailAddresses?.[0]?.value || '',
-          phone: p.phoneNumbers?.[0]?.value || '',
-          company: p.organizations?.[0]?.name || '',
-          title: p.organizations?.[0]?.title || '',
-          linkedin: p.urls?.find((u: any) => u.value?.includes('linkedin'))?.value || '',
-          notes: p.biographies?.[0]?.value || '',
-          google_resource_name: p.resourceName,
-        })).filter((c: any) => c.name)
+        let gcAdded = 0, gcEnriched = 0, gcSkipped = 0
 
-        // Get existing contacts from DB
-        const { data: existing } = await supabase.from('contacts').select('email, name, google_resource_name')
+        for (const p of (gcData.connections || [])) {
+          const name = p.names?.[0]?.displayName || ''
+          if (!name) continue
 
-        const existingEmails = new Set((existing || []).map((c: any) => c.email?.toLowerCase()).filter(Boolean))
-        const existingNames = new Set((existing || []).map((c: any) => c.name?.toLowerCase()).filter(Boolean))
+          const result = await smartUpsertContact({
+            name,
+            email: p.emailAddresses?.[0]?.value || undefined,
+            phone: p.phoneNumbers?.[0]?.value || undefined,
+            company: p.organizations?.[0]?.name || undefined,
+            title: p.organizations?.[0]?.title || undefined,
+            linkedin: p.urls?.find((u: any) => u.value?.includes('linkedin'))?.value || undefined,
+            notes: p.biographies?.[0]?.value || undefined,
+            source_folder: 'Google Contacts',
+          }, 'Google Contacts')
 
-        // Find new contacts not in CRM
-        const newContacts = googleContacts.filter((gc: any) => {
-          if (gc.email && existingEmails.has(gc.email.toLowerCase())) return false
-          if (existingNames.has(gc.name.toLowerCase())) return false
-          return true
+          if (result.action === 'created') gcAdded++
+          else if (result.action === 'enriched') gcEnriched++
+          else gcSkipped++
+        }
+
+        results.push({
+          user_id: row.user_id,
+          source: 'google_contacts',
+          added: gcAdded,
+          enriched: gcEnriched,
+          skipped: gcSkipped
         })
 
-        if (newContacts.length > 0) {
-          const rows = newContacts.map((c: any) => ({
-            name: c.name,
-            email: c.email || null,
-            phone: c.phone || null,
-            company: c.company || null,
-            title: c.title || null,
-            linkedin: c.linkedin || null,
-            notes: c.notes || null,
-            source_folder: 'Google Contacts',
-            google_resource_name: c.google_resource_name || null,
-          }))
+        // Save Google Contacts sync time
+        await supabase.from('crm_settings').upsert({
+          user_id: row.user_id,
+          key: 'google_last_sync',
+          value: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'user_id,key' })
 
-          const { data: inserted, error } = await supabase.from('contacts').insert(rows).select()
-          if (error) throw error
+        // ── Calendar sync ─────────────────────────────────────────
+        const calResult = await syncCalendarContacts(row.user_id)
+        results.push({
+          user_id: row.user_id,
+          source: 'calendar',
+          added: calResult.added,
+          enriched: calResult.enriched,
+          skipped: calResult.skipped,
+          errors: calResult.errors
+        })
 
-          results.push({
-            user_id: row.user_id,
-            added: inserted?.length || 0,
-            total_google: googleContacts.length
-          })
-
-          // Log sync time
-          await supabase.from('crm_settings').upsert({
-            user_id: row.user_id,
-            key: 'google_last_sync',
-            value: new Date().toISOString(),
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'user_id,key' })
-        } else {
-          results.push({ user_id: row.user_id, added: 0, total_google: googleContacts.length })
-        }
       } catch (userErr: any) {
         results.push({ user_id: row.user_id, error: userErr.message })
       }
