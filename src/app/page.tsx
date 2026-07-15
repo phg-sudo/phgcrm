@@ -669,28 +669,34 @@ export default function HomePage() {
     function handleCsv(e: Event) {
       const file=(e.target as HTMLInputElement).files?.[0]; if(!file) return
       const reader=new FileReader()
-      reader.onload=(ev)=>{
+      reader.onload=async (ev)=>{
         try {
           const rows=parseCsv(ev.target?.result as string)
           if(rows.length<2){toast('CSV needs header + data rows','amber');return}
           const headers=rows[0]; const fieldMap=headers.map((h:string)=>mapHeader(h.trim()))
-          let added=0,dupes=0
+          const contacts: any[]=[]
           rows.slice(1).filter((r:string[])=>r.some(c=>c.trim())).forEach((row:string[])=>{
             const obj: any={}; fieldMap.forEach((f:string|null,j:number)=>{if(f) obj[f]=(row[j]||'').trim()})
             if(!obj.name) return
             const biz=(obj.businessOwner||'').toLowerCase()
             obj.businessOwner=/yes|true|1/.test(biz)?true:/no|false|0/.test(biz)?false:undefined
-            obj.topicRelevanceScore=guessTopicRelevance(obj)
-            obj.linkedinActivityScore=35; obj.responseRate=0.5
-            obj.interactionCount=0; obj.meetingCount=0
-            obj.id=obj.name.toLowerCase().replace(/\s+/g,'-')+'-'+Date.now()+Math.random().toString(36).slice(2,5)
-            const dup=CONTACTS.find((c:any)=>(c.email&&c.email===obj.email&&obj.email)||c.name.toLowerCase()===obj.name.toLowerCase())
-            if(dup){dupes++;return}
-            CONTACTS.push(scoreContact(obj));added++
+            contacts.push(obj)
           })
-          persist();renderAll();nav('contacts')
-          bulkSaveToSupabase(CONTACTS.slice(-added))
-          toast(`Imported ${added} contacts${dupes?' · '+dupes+' duplicates skipped':''}`, 'green')
+          toast(`Processing ${contacts.length} contacts — checking for duplicates...`, 'gold')
+          const res = await fetch('/api/contacts/bulk', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contacts })
+          })
+          const data = await res.json()
+          if (!res.ok) throw new Error(data.error || 'Import failed')
+          await loadFromSupabase()
+          nav('contacts')
+          const parts = []
+          if (data.inserted > 0) parts.push(`${data.inserted} new contacts added`)
+          if (data.enriched > 0) parts.push(`${data.enriched} existing contacts enriched`)
+          if (data.skipped > 0) parts.push(`${data.skipped} duplicates skipped`)
+          toast(parts.join(' · ') || 'Import complete', 'green')
         } catch(err:any){toast('CSV error: '+err.message,'red')}
       }
       reader.readAsText(file);(e.target as HTMLInputElement).value=''
@@ -1011,17 +1017,13 @@ export default function HomePage() {
         const res = await fetch('/api/google-contacts', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ action: 'pull' }) })
         const data = await res.json()
         if (!res.ok) throw new Error(data.error)
-        let added = 0
-        data.contacts.forEach((gc: any) => {
-          if (!gc.name) return
-          const dup = CONTACTS.find((c:any) => (c.email && c.email === gc.email) || c.name.toLowerCase() === gc.name.toLowerCase())
-          if (dup) return
-          const obj: any = { ...gc, id: gc.name.toLowerCase().replace(/\s+/g,'-')+'-gc-'+Date.now(), topicRelevanceScore: 35, linkedinActivityScore: 30, responseRate: 0.5, interactionCount: 0, meetingCount: 0 }
-          CONTACTS.push(scoreContact(obj)); added++
-        })
-        if (added > 0) { persist(); await bulkSaveToSupabase(CONTACTS.slice(-added)) }
+        await loadFromSupabase()
         renderAll()
-        toast(`${added} contacts imported from Google Contacts ✓`, 'green')
+        const parts = []
+        if (data.added > 0) parts.push(`${data.added} new contacts added`)
+        if (data.enriched > 0) parts.push(`${data.enriched} contacts enriched`)
+        if (data.skipped > 0) parts.push(`${data.skipped} already up to date`)
+        toast(parts.join(' · ') || 'Sync complete ✓', 'green')
       } catch(e: any) { toast('Pull failed: ' + e.message, 'red') }
     }
 
@@ -1033,6 +1035,28 @@ export default function HomePage() {
       if (label) label.textContent = 'Last sync: ' + new Date().toLocaleString()
       const gcBadge = el('gcontacts-badge')
       if (gcBadge) { gcBadge.textContent = '✓ Auto-syncing'; gcBadge.className = 'ibadge ibadge-ok' }
+    }
+
+    async function syncCalendar() {
+      const calBadge = el('cal-badge')
+      const calLabel = el('cal-sync-label')
+      if (calBadge) { calBadge.textContent = 'Syncing...'; calBadge.className = 'ibadge ibadge-idle' }
+      toast('Syncing Google Calendar attendees...', 'gold')
+      try {
+        const res = await fetch('/api/calendar-sync', { method: 'POST' })
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error || 'Sync failed')
+        const now = new Date().toLocaleString()
+        if (calBadge) { calBadge.textContent = '✓ Connected'; calBadge.className = 'ibadge ibadge-ok' }
+        if (calLabel) calLabel.textContent = 'Last sync: ' + now
+        await saveSettingToDB('calendar_last_sync', new Date().toISOString())
+        // Reload contacts to show newly added ones
+        await loadFromSupabase()
+        toast(`Calendar sync done — ${data.added} new contacts added, ${data.updated} updated ✓`, 'green')
+      } catch(e: any) {
+        if (calBadge) { calBadge.textContent = 'Error'; calBadge.className = 'ibadge ibadge-err' }
+        toast('Calendar sync failed: ' + e.message, 'red')
+      }
     }
 
     // ── Weekly Focus List ─────────────────────────────────────────────
@@ -1252,6 +1276,10 @@ export default function HomePage() {
           const label = el('last-sync-label')
           if (label) label.textContent = 'Last sync: ' + new Date(settings.google_last_sync).toLocaleString()
         }
+        if (settings.calendar_last_sync) {
+          const label = el('cal-sync-label')
+          if (label) label.textContent = 'Last sync: ' + new Date(settings.calendar_last_sync).toLocaleString()
+        }
 
         // Warmth scores
         if (settings.warmth_scores) {
@@ -1363,7 +1391,7 @@ export default function HomePage() {
       toggleSidebar, closeSidebar, deleteAll, logout, openAddUser, saveNewUser, deleteUser,
       addTag, removeTag, addTask, completeTask, deleteTask, logInteraction,
       pushToGoogleContacts, pullFromGoogleContacts, manualSync,
-      addToFocusList, completeFocusItem, removeFocusItem,
+      addToFocusList, completeFocusItem, removeFocusItem, syncCalendar,
     }
     function toggleExpand(id: string) { el('exp-'+id)?.classList.toggle('open') }
 
@@ -1661,7 +1689,7 @@ export default function HomePage() {
             <div className="settings-desc">Connect data sources to auto-sync contacts and interaction history.</div>
             <div className="int-row"><div className="int-icon" style={{background:'#EA4335',color:'#fff'}}>G</div><div className="int-info"><div className="int-name">Gmail</div><div className="int-desc">Pull last email date, response rate, direction</div></div><span className="ibadge ibadge-idle" id="gmail-badge">Not connected</span><a href="/api/auth/gmail" className="btn btn-sm">Connect</a></div>
             <div className="int-row"><div className="int-icon" style={{background:'#1a73e8',color:'#fff'}}>C</div><div className="int-info"><div className="int-name">Google Contacts</div><div className="int-desc">Auto-sync every hour · new contacts added automatically · push CRM contacts back</div><div style={{fontSize:10,color:'var(--text3)',marginTop:2}} id="last-sync-label">Last sync: checking...</div></div><span className="ibadge ibadge-idle" id="gcontacts-badge">Not connected</span><button className="btn btn-sm" onClick={()=>(window as any).__phg?.manualSync()}>Sync now</button></div>
-            <div className="int-row"><div className="int-icon" style={{background:'#1a73e8',color:'#fff'}}>C</div><div className="int-info"><div className="int-name">Google Calendar</div><div className="int-desc">Sync last meeting date, flag already-booked contacts</div></div><span className="ibadge ibadge-idle" id="cal-badge">Not connected</span><a href="/api/auth/gmail" className="btn btn-sm">Connect</a></div>
+            <div className="int-row"><div className="int-icon" style={{background:'#1a73e8',color:'#fff'}}>C</div><div className="int-info"><div className="int-name">Google Calendar</div><div className="int-desc">Auto-adds meeting attendees as contacts · cleans notes · runs daily</div><div style={{fontSize:10,color:'var(--text3)',marginTop:2}} id="cal-sync-label">Last sync: checking...</div></div><span className="ibadge ibadge-idle" id="cal-badge">Not connected</span><button className="btn btn-sm" onClick={()=>(window as any).__phg?.syncCalendar()}>Sync now</button></div>
             <div className="int-row"><div className="int-icon" style={{background:'var(--bg3)',color:'var(--gold)',border:'1px solid var(--gold-dim2)'}}>AI</div><div className="int-info"><div className="int-name">Anthropic Claude</div><div className="int-desc">AI message drafting — claude-sonnet-4-20250514</div></div><span className="ibadge" id="claude-badge">Not configured</span><button className="btn btn-sm" onClick={()=>(window as any).__phg?.openApiKey()}>Set key</button></div>
           </div>
           <div className="settings-block">
