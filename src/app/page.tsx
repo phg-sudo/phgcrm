@@ -485,8 +485,9 @@ export default function HomePage() {
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-primary btn-sm" onclick="window.__phg.closeDetail();window.__phg.openDraft('${c.id}')">✦ Draft ${rec.channel}</button>
           <button class="btn btn-sm" onclick="window.__phg.markContacted('${c.id}')">✓ Mark contacted</button>
-          <button class="btn btn-sm" onclick="window.__phg.closeDetail();window.__phg.openEdit('${c.id}')">Edit</button>
-          <button class="btn btn-sm" onclick="window.__phg.addToFocusList('${c.id}')">⭐ Add to focus list</button>
+          <button class="btn btn-green btn-sm" onclick="window.__phg.openSchedule('${c.id}')">📅 Schedule meeting</button>
+          <button class="btn btn-sm" onclick="window.__phg.openFollowup('${c.id}')">✉ Send follow-up</button>
+          <button class="btn btn-sm" onclick="window.__phg.addToFocusList('${c.id}')">⭐ Focus list</button>
           <button class="btn btn-sm" onclick="window.__phg.pushToGoogleContacts('${c.id}')">↑ Google Contacts</button>
           <button class="btn btn-danger btn-sm" onclick="window.__phg.deleteContact('${c.id}')">Delete</button>
         </div>`
@@ -1059,6 +1060,165 @@ export default function HomePage() {
       }
     }
 
+    // ── Email & Scheduling ────────────────────────────────────────────
+    let emailState: any = {
+      contactId: null, contact: null, slots: [], selectedSlot: null,
+      subject: '', body: '', mode: 'followup' // 'followup' | 'schedule'
+    }
+
+    async function openSchedule(contactId: string) {
+      const c = CONTACTS.find((x:any) => x.id === contactId); if (!c) return
+      if (!c.email) { toast('This contact has no email address', 'amber'); return }
+      emailState = { ...emailState, contactId, contact: c, mode: 'schedule', slots: [], selectedSlot: null }
+
+      const ov = el('email-overlay'); if (ov) ov.classList.remove('hidden')
+      set('email-modal-title', `Schedule meeting with ${c.name}`)
+      set('email-to', c.email || '')
+      set('email-contact-name', c.name)
+
+      const slotWrap = el('email-slots')
+      if (slotWrap) slotWrap.innerHTML = '<div style="font-size:12px;color:var(--text3)">Loading your available slots...</div>'
+
+      const subEl = el('email-subject') as HTMLInputElement
+      const bodyEl = el('email-body') as HTMLTextAreaElement
+      if (subEl) subEl.value = `Let's find a time — ${c.name.split(' ')[0]}`
+
+      try {
+        const res = await fetch('/api/email/availability?slots=3&days=10')
+        const data = await res.json()
+        emailState.slots = data.slots || []
+
+        if (!emailState.slots.length) {
+          if (slotWrap) slotWrap.innerHTML = '<div style="font-size:12px;color:var(--amber)">No free slots found in the next 10 days. Check your Google Calendar.</div>'
+          return
+        }
+
+        // Render slot picker
+        if (slotWrap) {
+          slotWrap.innerHTML = `
+            <div style="font-size:11px;color:var(--text3);font-weight:600;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:8px">Pick times to propose:</div>
+            ${emailState.slots.map((s:any, i:number) => `
+              <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1.5px solid var(--border);border-radius:var(--rs);margin-bottom:6px;cursor:pointer;font-size:13px;color:var(--text2)">
+                <input type="checkbox" checked style="width:16px;height:16px;accent-color:var(--blue)" id="slot-${i}" data-idx="${i}">
+                ${s.display}
+              </label>`).join('')}
+          `
+        }
+
+        // Generate template with slots
+        await generateFollowupEmail(contactId, 'schedule', emailState.slots)
+      } catch(e: any) {
+        toast('Could not load calendar slots: ' + e.message, 'red')
+      }
+    }
+
+    async function openFollowup(contactId: string) {
+      const c = CONTACTS.find((x:any) => x.id === contactId); if (!c) return
+      if (!c.email) { toast('This contact has no email address', 'amber'); return }
+      emailState = { ...emailState, contactId, contact: c, mode: 'followup', slots: [], selectedSlot: null }
+
+      const ov = el('email-overlay'); if (ov) ov.classList.remove('hidden')
+      set('email-modal-title', `Follow-up email to ${c.name}`)
+      set('email-to', c.email || '')
+      set('email-contact-name', c.name)
+
+      const slotWrap = el('email-slots')
+      if (slotWrap) slotWrap.innerHTML = ''
+
+      // Generate template
+      await generateFollowupEmail(contactId, 'auto', [])
+    }
+
+    async function generateFollowupEmail(contactId: string, templateKey: string, slots: any[]) {
+      const subEl = el('email-subject') as HTMLInputElement
+      const bodyEl = el('email-body') as HTMLTextAreaElement
+      if (subEl) subEl.value = 'Generating...'
+      if (bodyEl) bodyEl.value = 'Generating...'
+
+      try {
+        const res = await fetch('/api/email/followup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contactId, slots, templateKey: templateKey === 'auto' ? undefined : templateKey })
+        })
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error)
+        emailState.subject = data.subject
+        emailState.body = data.body
+        if (subEl) subEl.value = data.subject
+        if (bodyEl) bodyEl.value = data.body
+      } catch(e: any) {
+        if (subEl) subEl.value = 'Follow-up'
+        if (bodyEl) bodyEl.value = 'Error generating template. Edit manually.'
+        toast('Template error: ' + e.message, 'amber')
+      }
+    }
+
+    function closeEmailModal() {
+      const ov = el('email-overlay'); if (ov) ov.classList.add('hidden')
+    }
+
+    async function sendEmail(asDraft: boolean) {
+      const subEl = el('email-subject') as HTMLInputElement
+      const bodyEl = el('email-body') as HTMLTextAreaElement
+      const subject = subEl?.value.trim()
+      const body = bodyEl?.value.trim()
+      const to = emailState.contact?.email
+
+      if (!to) { toast('No email address for this contact', 'amber'); return }
+      if (!subject || !body) { toast('Subject and message are required', 'amber'); return }
+
+      // Get selected slots for scheduling emails
+      let selectedSlots: any[] = []
+      if (emailState.mode === 'schedule') {
+        emailState.slots.forEach((s: any, i: number) => {
+          const cb = document.getElementById(`slot-${i}`) as HTMLInputElement
+          if (cb?.checked) selectedSlots.push(s)
+        })
+      }
+
+      const sendBtn = el('email-send-btn') as HTMLButtonElement
+      const draftBtn = el('email-draft-btn') as HTMLButtonElement
+      if (sendBtn) sendBtn.disabled = true
+      if (draftBtn) draftBtn.disabled = true
+
+      try {
+        const res = await fetch('/api/email/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contactId: emailState.contactId,
+            to,
+            subject,
+            emailBody: body,
+            asDraft,
+            proposedSlots: selectedSlots
+          })
+        })
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error)
+
+        closeEmailModal()
+        const msg = asDraft
+          ? `Draft saved to Gmail ✓ — review it in Gmail before sending`
+          : `Email sent to ${emailState.contact?.name} ✓`
+        toast(msg, 'green')
+
+        // Refresh contact scores
+        const idx = CONTACTS.findIndex((c:any) => c.id === emailState.contactId)
+        if (idx > -1) {
+          CONTACTS[idx].lastContactDate = new Date().toISOString().slice(0, 10)
+          CONTACTS[idx] = scoreContact(CONTACTS[idx])
+          persist(); renderAll()
+        }
+      } catch(e: any) {
+        toast('Send failed: ' + e.message, 'red')
+      } finally {
+        if (sendBtn) sendBtn.disabled = false
+        if (draftBtn) draftBtn.disabled = false
+      }
+    }
+
     // ── Weekly Focus List ─────────────────────────────────────────────
     let FOCUS_LIST: any[] = []
 
@@ -1223,7 +1383,94 @@ export default function HomePage() {
       `
     }
 
-    // ── Delete all ──────────────────────────────────────────────────
+    // ── Dedup scanner ────────────────────────────────────────────────
+    async function scanDuplicates() {
+      const ov = document.getElementById('dedup-overlay'); if (ov) ov.classList.remove('hidden')
+      const body = el('dedup-body'); if (body) body.innerHTML = '<div class="empty">Scanning contacts for duplicates...</div>'
+
+      try {
+        const res = await fetch('/api/contacts/dedup')
+        const data = await res.json()
+
+        if (!data.duplicates?.length) {
+          if (body) body.innerHTML = '<div class="empty" style="color:var(--green)">✓ No duplicates found! Your contacts are clean.</div>'
+          return
+        }
+
+        if (body) {
+          body.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+              <div style="font-size:13px;color:var(--text2)">Found <strong style="color:var(--red)">${data.total}</strong> potential duplicate pairs</div>
+              <button class="btn btn-primary btn-sm" onclick="window.__phg.mergeAll()">Merge all automatically</button>
+            </div>
+            <div style="max-height:480px;overflow-y:auto;display:flex;flex-direction:column;gap:8px">
+              ${data.duplicates.map((d: any) => `
+                <div style="background:var(--bg2);border:1.5px solid var(--border);border-radius:var(--rs);padding:14px">
+                  <div style="font-size:10px;color:var(--amber);font-weight:600;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:8px">⚠ ${d.matchReason}</div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
+                    <div style="background:var(--card);border:1px solid var(--border);border-radius:var(--rxs);padding:10px">
+                      <div style="font-size:10px;color:var(--green);font-weight:600;margin-bottom:4px">KEEP (older)</div>
+                      <div style="font-size:13px;font-weight:600;color:var(--text)">${esc(d.contactA.name)}</div>
+                      <div style="font-size:11px;color:var(--text3)">${esc(d.contactA.email || '–')}</div>
+                    </div>
+                    <div style="background:var(--card);border:1px solid var(--border);border-radius:var(--rxs);padding:10px">
+                      <div style="font-size:10px;color:var(--red);font-weight:600;margin-bottom:4px">MERGE IN</div>
+                      <div style="font-size:13px;font-weight:600;color:var(--text)">${esc(d.contactB.name)}</div>
+                      <div style="font-size:11px;color:var(--text3)">${esc(d.contactB.email || '–')}</div>
+                    </div>
+                  </div>
+                  <div style="display:flex;gap:7px">
+                    <button class="btn btn-primary btn-sm" onclick="window.__phg.mergePair('${d.suggestedPrimary}','${d.suggestedSecondary}',this)">Merge →</button>
+                    <button class="btn btn-ghost btn-sm" onclick="window.__phg.skipPair(this)">Skip</button>
+                  </div>
+                </div>`).join('')}
+            </div>`
+        }
+      } catch(e: any) {
+        if (body) body.innerHTML = `<div class="empty" style="color:var(--red)">Error scanning: ${e.message}</div>`
+      }
+    }
+
+    async function mergePair(primaryId: string, secondaryId: string, btn: HTMLElement) {
+      btn.textContent = 'Merging...'
+      try {
+        const res = await fetch('/api/contacts/dedup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'merge', primaryId, secondaryId })
+        })
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error)
+        // Hide the pair card
+        btn.closest('div[style*="background:var(--bg2)"]')?.remove()
+        toast('Contacts merged ✓', 'green')
+        await loadFromSupabase()
+      } catch(e: any) { btn.textContent = 'Merge →'; toast('Merge failed: ' + (e as any).message, 'red') }
+    }
+
+    function skipPair(btn: HTMLElement) {
+      btn.closest('div[style*="background:var(--bg2)"]')?.remove()
+    }
+
+    async function mergeAll() {
+      const body = el('dedup-body')
+      if (body) body.innerHTML = '<div class="empty">Merging all duplicates... this may take a moment.</div>'
+      try {
+        const res = await fetch('/api/contacts/dedup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'merge_all' })
+        })
+        const data = await res.json()
+        if (body) body.innerHTML = `<div class="empty" style="color:var(--green)">✓ Merged ${data.merged} duplicate pairs successfully.</div>`
+        toast(`${data.merged} duplicates merged ✓`, 'green')
+        await loadFromSupabase()
+      } catch(e: any) {
+        if (body) body.innerHTML = `<div class="empty" style="color:var(--red)">Error: ${(e as any).message}</div>`
+      }
+    }
+
+    // ── Delete all ────────────────────────────────────────────────────
     async function deleteAll() {
       if (!confirm(`Delete ALL ${CONTACTS.length} contacts? This cannot be undone.`)) return
       try {
@@ -1392,6 +1639,8 @@ export default function HomePage() {
       addTag, removeTag, addTask, completeTask, deleteTask, logInteraction,
       pushToGoogleContacts, pullFromGoogleContacts, manualSync,
       addToFocusList, completeFocusItem, removeFocusItem, syncCalendar,
+      openSchedule, openFollowup, closeEmailModal, sendEmail,
+      scanDuplicates, mergePair, skipPair, mergeAll,
     }
     function toggleExpand(id: string) { el('exp-'+id)?.classList.toggle('open') }
 
@@ -1709,6 +1958,11 @@ export default function HomePage() {
               <input type="file" id="json-import" accept=".json" style={{display:'none'}} onChange={(e)=>(window as any).__phg?.importJson(e)} />
             </div>
           </div>
+          <div className="settings-block">
+            <div className="settings-title">Duplicate contacts</div>
+            <div className="settings-desc">Scan your contacts for duplicates and merge them. Keeps the oldest record and fills in any missing fields from the duplicate.</div>
+            <button className="btn btn-primary" onClick={()=>(window as any).__phg?.scanDuplicates()}>🔍 Scan for duplicates</button>
+          </div>
           <div className="settings-block" style={{borderColor:'var(--red-dim)'}}>
             <div className="settings-title" style={{color:'var(--red)'}}>Danger zone</div>
             <div className="settings-desc">These actions are irreversible.</div>
@@ -1815,6 +2069,50 @@ export default function HomePage() {
           <div className="modal-row">
             <button className="btn btn-ghost btn-sm" onClick={()=>document.getElementById('adduser-overlay')?.classList.add('hidden')}>Cancel</button>
             <button className="btn btn-primary btn-sm" onClick={()=>(window as any).__phg?.saveNewUser()}>Add user</button>
+          </div>
+        </div>
+      </div>
+
+      {/* Dedup Modal */}
+      <div className="overlay hidden" id="dedup-overlay" onClick={(e)=>{if(e.target===e.currentTarget)document.getElementById('dedup-overlay')?.classList.add('hidden')}}>
+        <div className="modal" style={{maxWidth:620}}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16}}>
+            <div className="modal-title">Duplicate contacts</div>
+            <button className="btn btn-ghost btn-sm" style={{width:32,height:32,padding:0,display:'flex',alignItems:'center',justifyContent:'center'}} onClick={()=>document.getElementById('dedup-overlay')?.classList.add('hidden')}>✕</button>
+          </div>
+          <div id="dedup-body"><div className="empty">Scanning...</div></div>
+        </div>
+      </div>
+
+      {/* Email Compose / Schedule Modal */}
+      <div className="overlay hidden" id="email-overlay" onClick={(e)=>{if(e.target===e.currentTarget)(window as any).__phg?.closeEmailModal()}}>
+        <div className="modal" style={{maxWidth:560}}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16}}>
+            <div className="modal-title" id="email-modal-title">Send email</div>
+            <button className="btn btn-ghost btn-sm" style={{width:32,height:32,padding:0,display:'flex',alignItems:'center',justifyContent:'center'}} onClick={()=>(window as any).__phg?.closeEmailModal()}>✕</button>
+          </div>
+          <div style={{fontSize:13,color:'var(--text3)',marginBottom:14}}>To: <strong id="email-contact-name" style={{color:'var(--text)'}}></strong> · <span id="email-to" style={{color:'var(--blue)'}}></span></div>
+
+          {/* Slot picker for scheduling */}
+          <div id="email-slots" style={{marginBottom:14}}></div>
+
+          <div className="field">
+            <label>Subject</label>
+            <input type="text" id="email-subject" placeholder="Email subject" />
+          </div>
+          <div className="field">
+            <label>Message</label>
+            <textarea id="email-body" rows={10} placeholder="Your message..." style={{fontFamily:'inherit',lineHeight:1.7}}></textarea>
+          </div>
+
+          <div style={{background:'var(--blue-dim)',border:'1px solid rgba(37,99,235,0.15)',borderRadius:'var(--rs)',padding:'10px 14px',marginBottom:16,fontSize:12,color:'var(--text2)'}}>
+            💡 <strong>Tip:</strong> Save as draft to review in Gmail first. Send directly once you're happy with it.
+          </div>
+
+          <div className="modal-row">
+            <button className="btn btn-ghost btn-sm" onClick={()=>(window as any).__phg?.closeEmailModal()}>Cancel</button>
+            <button id="email-draft-btn" className="btn btn-sm" onClick={()=>(window as any).__phg?.sendEmail(true)}>💾 Save as Gmail draft</button>
+            <button id="email-send-btn" className="btn btn-primary btn-sm" onClick={()=>(window as any).__phg?.sendEmail(false)}>Send now →</button>
           </div>
         </div>
       </div>
