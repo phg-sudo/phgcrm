@@ -1,7 +1,6 @@
 import { supabase } from './supabase'
 
 // ── Name normalization ──────────────────────────────────────────────
-// Strips punctuation, lowercases, removes common suffixes/prefixes
 function normalizeName(name: string): string {
   return name
     .toLowerCase()
@@ -11,54 +10,57 @@ function normalizeName(name: string): string {
     .trim()
 }
 
-// Extract just first + last name tokens for fuzzy matching
 function nameTokens(name: string): string[] {
   return normalizeName(name).split(' ').filter(Boolean)
 }
 
-// Normalize phone — strip all non-digits
 function normalizePhone(phone: string): string {
-  return phone.replace(/\D/g, '').replace(/^1/, '') // remove country code
+  return phone.replace(/\D/g, '').replace(/^1/, '')
 }
 
-// Calculate similarity score between two normalized names
-// Returns 0-1 where 1 = perfect match
 function nameSimilarity(a: string, b: string): number {
   if (!a || !b) return 0
-
   const na = normalizeName(a)
   const nb = normalizeName(b)
-
-  // Exact match
   if (na === nb) return 1.0
-
   const tokA = nameTokens(a)
   const tokB = nameTokens(b)
-
   if (!tokA.length || !tokB.length) return 0
-
-  // First name + last name match (ignoring middle names)
   const firstA = tokA[0], lastA = tokA[tokA.length - 1]
   const firstB = tokB[0], lastB = tokB[tokB.length - 1]
-
   if (firstA === firstB && lastA === lastB) return 0.95
-
-  // Last name match + first initial match
   if (lastA === lastB && firstA[0] === firstB[0]) return 0.85
-
-  // All tokens of shorter name appear in longer name
   const shorter = tokA.length <= tokB.length ? tokA : tokB
   const longer = tokA.length <= tokB.length ? tokB : tokA
-  const allMatch = shorter.every(t => longer.includes(t))
-  if (allMatch && shorter.length >= 2) return 0.80
-
-  // At least last name matches
+  if (shorter.every(t => longer.includes(t)) && shorter.length >= 2) return 0.80
   if (lastA === lastB) return 0.60
-
   return 0
 }
 
-// ── Main dedup function ─────────────────────────────────────────────
+// ── Cache — load ALL contacts ONCE per sync session ─────────────────
+// This is the key fix — we load contacts once, not on every insert
+let contactCache: any[] | null = null
+let cacheLoadedAt = 0
+
+async function getContactCache(): Promise<any[]> {
+  // Refresh cache if older than 5 minutes
+  if (contactCache && Date.now() - cacheLoadedAt < 5 * 60 * 1000) {
+    return contactCache
+  }
+  const { data } = await supabase
+    .from('contacts')
+    .select('id, name, email, phone, company, title, linkedin, facebook, notes, source_folder, last_contact')
+  contactCache = data || []
+  cacheLoadedAt = Date.now()
+  return contactCache
+}
+
+export function clearContactCache() {
+  contactCache = null
+  cacheLoadedAt = 0
+}
+
+// ── Types ────────────────────────────────────────────────────────────
 export interface IncomingContact {
   name?: string
   email?: string
@@ -80,29 +82,29 @@ export interface DedupeResult {
   matchReason?: string
 }
 
+// ── Main smart upsert ────────────────────────────────────────────────
 export async function smartUpsertContact(
   incoming: IncomingContact,
   source: string = 'sync'
 ): Promise<DedupeResult> {
 
-  // Load all contacts for matching
-  const { data: allContacts } = await supabase
-    .from('contacts')
-    .select('*')
+  if (!incoming.name?.trim()) {
+    return { action: 'skipped', contactId: '', matchReason: 'no name' }
+  }
 
-  const contacts = allContacts || []
+  // Use cached contacts — much faster than loading on every call
+  const contacts = await getContactCache()
 
-  // ── Step 1: Find best match ─────────────────────────────────────
+  const incomingEmail = incoming.email?.toLowerCase().trim() || ''
+  const incomingPhone = incoming.phone ? normalizePhone(incoming.phone) : ''
+
   let matchedContact: any = null
   let matchReason = ''
   let bestScore = 0
 
-  const incomingPhone = incoming.phone ? normalizePhone(incoming.phone) : ''
-  const incomingEmail = incoming.email?.toLowerCase().trim() || ''
-
   for (const c of contacts) {
-    // 1. Exact email match — highest confidence
-    if (incomingEmail && c.email && c.email.toLowerCase() === incomingEmail) {
+    // 1. Exact email match
+    if (incomingEmail && c.email && c.email.toLowerCase().trim() === incomingEmail) {
       matchedContact = c
       matchReason = 'email match'
       bestScore = 1.0
@@ -110,10 +112,9 @@ export async function smartUpsertContact(
     }
 
     // 2. Phone match
-    if (incomingPhone && c.phone) {
-      const existingPhone = normalizePhone(c.phone)
-      if (incomingPhone.length >= 7 && existingPhone === incomingPhone) {
-        if (1.0 > bestScore) {
+    if (incomingPhone.length >= 7 && c.phone) {
+      if (normalizePhone(c.phone) === incomingPhone) {
+        if (0.95 > bestScore) {
           matchedContact = c
           matchReason = 'phone match'
           bestScore = 0.95
@@ -126,18 +127,14 @@ export async function smartUpsertContact(
       const score = nameSimilarity(incoming.name, c.name)
       if (score >= 0.80 && score > bestScore) {
         matchedContact = c
-        matchReason = `name match (${Math.round(score * 100)}% similarity)`
+        matchReason = `name match (${Math.round(score * 100)}%)`
         bestScore = score
       }
     }
   }
 
-  // ── Step 2a: No match — create new contact ──────────────────────
+  // ── No match → create new ────────────────────────────────────────
   if (!matchedContact) {
-    if (!incoming.name) {
-      return { action: 'skipped', contactId: '', matchReason: 'no name provided' }
-    }
-
     const { data: newContact, error } = await supabase
       .from('contacts')
       .insert({
@@ -155,78 +152,73 @@ export async function smartUpsertContact(
       .select()
       .single()
 
-    if (error) throw new Error(`Failed to create contact: ${error.message}`)
+    if (error) throw new Error(`Create failed: ${error.message}`)
+
+    // Add to cache so subsequent inserts in same batch know about this one
+    contactCache?.push(newContact)
+
     return { action: 'created', contactId: newContact.id }
   }
 
-  // ── Step 2b: Match found — enrich with missing fields only ──────
+  // ── Match found → enrich missing fields only ──────────────────────
   const updates: Record<string, any> = {}
   const fieldsAdded: string[] = []
 
-  // Fields we can safely fill in if empty in CRM
-  const enrichableFields: Array<{ key: string; incomingKey?: string; label: string }> = [
-    { key: 'email',       label: 'Email' },
-    { key: 'phone',       label: 'Phone' },
-    { key: 'company',     label: 'Company' },
-    { key: 'title',       label: 'Title' },
-    { key: 'linkedin',    label: 'LinkedIn' },
-    { key: 'facebook',    label: 'Facebook' },
+  const enrichable = [
+    { key: 'email', label: 'Email' },
+    { key: 'phone', label: 'Phone' },
+    { key: 'company', label: 'Company' },
+    { key: 'title', label: 'Title' },
+    { key: 'linkedin', label: 'LinkedIn' },
+    { key: 'facebook', label: 'Facebook' },
     { key: 'source_folder', label: 'Source folder' },
   ]
 
-  for (const field of enrichableFields) {
-    const incomingVal = incoming[field.incomingKey || field.key]
-    const existingVal = matchedContact[field.key]
-
-    // Only fill if CRM field is empty and incoming has a value
-    if (incomingVal && !existingVal) {
-      updates[field.key] = incomingVal
+  for (const field of enrichable) {
+    const inVal = incoming[field.key]
+    const exVal = matchedContact[field.key]
+    if (inVal && !exVal) {
+      updates[field.key] = inVal
       fieldsAdded.push(field.label)
     }
   }
 
-  // Handle last_contact — only update if incoming date is more recent
+  // Last contact — only update if more recent
   if (incoming.last_contact) {
-    const existingDate = matchedContact.last_contact || ''
-    if (incoming.last_contact > existingDate) {
+    const existing = matchedContact.last_contact || ''
+    if (incoming.last_contact > existing) {
       updates.last_contact = incoming.last_contact
-      fieldsAdded.push('Last contact date')
+      fieldsAdded.push('Last contact')
     }
   }
 
-  // Handle notes — APPEND to existing, don't overwrite
-  if (incoming.notes && incoming.notes.trim()) {
+  // Notes — append only if new content
+  if (incoming.notes?.trim()) {
     if (!matchedContact.notes) {
       updates.notes = incoming.notes
       fieldsAdded.push('Notes')
     } else if (!matchedContact.notes.includes(incoming.notes.trim().slice(0, 30))) {
-      // Only append if this note content isn't already there
-      updates.notes = matchedContact.notes + '\n\n— Synced from ' + source + ':\n' + incoming.notes
+      updates.notes = matchedContact.notes + '\n\n— ' + source + ':\n' + incoming.notes
       fieldsAdded.push('Notes (appended)')
     }
   }
 
-  // If nothing to update, skip
   if (Object.keys(updates).length === 0) {
-    return {
-      action: 'skipped',
-      contactId: matchedContact.id,
-      matchReason,
-      fieldsAdded: []
-    }
+    return { action: 'skipped', contactId: matchedContact.id, matchReason, fieldsAdded: [] }
   }
 
-  const { error: updateError } = await supabase
+  const { error } = await supabase
     .from('contacts')
     .update(updates)
     .eq('id', matchedContact.id)
 
-  if (updateError) throw new Error(`Failed to enrich contact: ${updateError.message}`)
+  if (error) throw new Error(`Enrich failed: ${error.message}`)
 
-  return {
-    action: 'enriched',
-    contactId: matchedContact.id,
-    fieldsAdded,
-    matchReason
+  // Update cache entry
+  if (contactCache) {
+    const idx = contactCache.findIndex(c => c.id === matchedContact.id)
+    if (idx > -1) Object.assign(contactCache[idx], updates)
   }
+
+  return { action: 'enriched', contactId: matchedContact.id, fieldsAdded, matchReason }
 }
