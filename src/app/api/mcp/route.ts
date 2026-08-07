@@ -3,12 +3,27 @@ export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
 
-// ── MCP Authentication ───────────────────────────────────────────────
-// Uses a separate MCP_SECRET env var so Claude integration doesn't need the full session
-function verifyMCPAuth(req: NextRequest): boolean {
+const BASE_URL = process.env.NEXTAUTH_URL || 'https://phgcrmv.vercel.app'
+
+// ── MCP Authentication — supports OAuth tokens + legacy MCP_SECRET ───
+async function verifyMCPAuth(req: NextRequest): Promise<boolean> {
   const auth = req.headers.get('authorization') || ''
   const token = auth.replace('Bearer ', '').trim()
-  return token === process.env.MCP_SECRET && !!process.env.MCP_SECRET
+  if (!token) return false
+
+  // Legacy: static MCP_SECRET (for Claude Desktop / API usage)
+  if (process.env.MCP_SECRET && token === process.env.MCP_SECRET) return true
+
+  // OAuth: verify token against database
+  const { data } = await supabase
+    .from('oauth_tokens')
+    .select('id, expires_at')
+    .eq('access_token', token)
+    .single()
+
+  if (!data) return false
+  if (new Date(data.expires_at) < new Date()) return false
+  return true
 }
 
 // ── Tool definitions (what Claude sees) ─────────────────────────────
@@ -410,8 +425,18 @@ async function executeTool(name: string, input: any): Promise<any> {
 
 // ── MCP Protocol Handler ──────────────────────────────────────────────
 export async function POST(req: NextRequest) {
-  if (!verifyMCPAuth(req)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const authorized = await verifyMCPAuth(req)
+  if (!authorized) {
+    return NextResponse.json(
+      { error: 'Unauthorized' },
+      {
+        status: 401,
+        headers: {
+          'WWW-Authenticate': `Bearer resource_metadata="${BASE_URL}/.well-known/oauth-protected-resource"`,
+          'Access-Control-Allow-Origin': '*',
+        }
+      }
+    )
   }
 
   try {
@@ -464,14 +489,26 @@ export async function POST(req: NextRequest) {
   }
 }
 
-// GET — MCP discovery endpoint (Claude uses this to find the server)
+// GET — MCP discovery + proper OAuth 401 for unauthenticated requests
 export async function GET(req: NextRequest) {
+  const auth = req.headers.get('authorization')
+  if (!auth) {
+    return NextResponse.json(
+      { error: 'Unauthorized', resource_metadata: `${BASE_URL}/.well-known/oauth-protected-resource` },
+      {
+        status: 401,
+        headers: {
+          'WWW-Authenticate': `Bearer resource_metadata="${BASE_URL}/.well-known/oauth-protected-resource"`,
+          'Access-Control-Allow-Origin': '*',
+        }
+      }
+    )
+  }
   return NextResponse.json({
     name: 'PHG RelIntel CRM',
     description: 'Read and write contacts, tasks, notes, and activity from the PHG Relationship Intelligence CRM',
     version: '1.0.0',
-    endpoint: `${process.env.NEXTAUTH_URL}/api/mcp`,
-    authentication: { type: 'bearer', header: 'Authorization' },
+    endpoint: `${BASE_URL}/api/mcp`,
     tools: TOOLS.map(t => ({ name: t.name, description: t.description }))
   })
 }
