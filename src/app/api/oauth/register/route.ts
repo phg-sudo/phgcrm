@@ -1,0 +1,54 @@
+export const dynamic = 'force-dynamic'
+import { NextRequest, NextResponse } from 'next/server'
+import { supabase } from '@/lib/supabase'
+import { randomBytes } from 'crypto'
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json()
+
+    const clientId = 'claude-' + randomBytes(12).toString('hex')
+    const clientSecret = randomBytes(32).toString('hex')
+
+    const redirectUris: string[] = body.redirect_uris || []
+
+    const { error } = await supabase.from('oauth_clients').insert({
+      client_id: clientId,
+      client_secret: clientSecret,
+      redirect_uris: redirectUris,
+      client_name: body.client_name || 'Claude.ai',
+      scopes: ['mcp:tools'],
+    })
+
+    if (error) throw new Error(error.message)
+
+    return NextResponse.json({
+      client_id: clientId,
+      client_secret: clientSecret,
+      redirect_uris: redirectUris,
+      client_name: body.client_name || 'Claude.ai',
+      grant_types: ['authorization_code'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'client_secret_post',
+    }, {
+      status: 201,
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'no-store',
+      }
+    })
+  } catch (e: any) {
+    return NextResponse.json({ error: 'registration_failed', error_description: e.message }, { status: 400 })
+  }
+}
+
+export async function OPTIONS() {
+  return new Response(null, {
+    status: 204,
+    headers: {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    }
+  })
+}
