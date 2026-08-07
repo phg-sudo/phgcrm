@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 const COOKIE_NAME = 'phg_session'
-const PUBLIC_PATHS = ['/login', '/api/auth/login', '/api/mcp']
+const PUBLIC_PATHS = [
+  '/login',
+  '/api/auth/login',
+  '/api/mcp',
+  '/api/oauth',
+  '/oauth/authorize',
+  '/.well-known',
+]
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl
