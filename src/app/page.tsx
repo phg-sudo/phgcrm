@@ -1959,6 +1959,25 @@ export default function HomePage() {
             </div>
           </div>
           <div className="settings-block">
+            <div className="settings-title">Claude MCP Integration</div>
+            <div className="settings-desc">Connect Claude directly to this CRM. Claude can read contacts, log interactions, add tasks, and more — right from any Claude conversation.</div>
+            <div style={{background:'var(--bg2)',border:'1.5px solid var(--border)',borderRadius:'var(--rs)',padding:'14px 16px',marginBottom:14}}>
+              <div style={{fontSize:11,color:'var(--text3)',fontWeight:600,textTransform:'uppercase',letterSpacing:'0.06em',marginBottom:8}}>MCP Server URL</div>
+              <div style={{display:'flex',alignItems:'center',gap:8}}>
+                <code style={{fontSize:13,color:'var(--blue)',flex:1,background:'var(--blue-dim)',padding:'6px 10px',borderRadius:'var(--rxs)'}}>https://phgcrmv.vercel.app/api/mcp</code>
+                <button className="btn btn-sm" onClick={()=>{navigator.clipboard.writeText('https://phgcrmv.vercel.app/api/mcp');(window as any).__phg?.toast('URL copied ✓','green')}}>Copy</button>
+              </div>
+            </div>
+            <div style={{background:'var(--bg2)',border:'1.5px solid var(--border)',borderRadius:'var(--rs)',padding:'14px 16px',marginBottom:14}}>
+              <div style={{fontSize:11,color:'var(--text3)',fontWeight:600,textTransform:'uppercase',letterSpacing:'0.06em',marginBottom:8}}>Auth type</div>
+              <div style={{fontSize:13,color:'var(--text2)'}}>Bearer token — use your <code style={{background:'var(--bg3)',padding:'2px 6px',borderRadius:4}}>MCP_SECRET</code> value from Vercel env vars</div>
+            </div>
+            <div style={{fontSize:12,color:'var(--text3)',lineHeight:1.6}}>
+              <strong style={{color:'var(--text2)'}}>To connect in Claude.ai:</strong><br/>
+              Settings → Integrations → Add MCP Server → paste the URL above → add your MCP_SECRET as the Bearer token.
+            </div>
+          </div>
+          <div className="settings-block">
             <div className="settings-title">Duplicate contacts</div>
             <div className="settings-desc">Scan your contacts for duplicates and merge them. Keeps the oldest record and fills in any missing fields from the duplicate.</div>
             <button className="btn btn-primary" onClick={()=>(window as any).__phg?.scanDuplicates()}>🔍 Scan for duplicates</button>
