@@ -484,6 +484,7 @@ export default function HomePage() {
         <div id="detail-timeline" style="margin-bottom:14px"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-primary btn-sm" onclick="window.__phg.closeDetail();window.__phg.openDraft('${c.id}')">✦ Draft ${rec.channel}</button>
+          <button class="btn btn-sm" onclick="window.__phg.closeDetail();window.__phg.openEdit('${c.id}')">✏️ Edit</button>
           <button class="btn btn-sm" onclick="window.__phg.markContacted('${c.id}')">✓ Mark contacted</button>
           <button class="btn btn-green btn-sm" onclick="window.__phg.openSchedule('${c.id}')">📅 Schedule meeting</button>
           <button class="btn btn-sm" onclick="window.__phg.openFollowup('${c.id}')">✉ Send follow-up</button>
@@ -548,6 +549,31 @@ export default function HomePage() {
       if (id) {
         const idx = CONTACTS.findIndex((c:any)=>c.id===id)
         if(idx>-1){Object.assign(CONTACTS[idx],obj);CONTACTS[idx]=scoreContact(CONTACTS[idx])}
+        // Save edits to Supabase — works for ALL contacts including Google-synced ones
+        fetch('/api/contacts/' + id, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: obj.name,
+            company: obj.company,
+            title: obj.title,
+            email: obj.email,
+            phone: obj.phone,
+            linkedin: obj.linkedin,
+            facebook: obj.facebook,
+            source_folder: obj.sourceFolder,
+            last_contact: obj.lastContactDate,
+            notes: obj.lastNoteText,
+            estimated_net_worth: obj.estimatedNetWorth,
+            business_owner: obj.businessOwner,
+            investor_status: obj.investorStatus,
+            tax_complexity: obj.taxComplexity,
+            industry: obj.industry,
+            location: obj.location,
+            business_size: obj.businessSize,
+            accreditation_status: obj.accreditationStatus,
+          })
+        }).catch(e => console.error('Supabase update error:', e))
       } else {
         obj.id = name.toLowerCase().replace(/\s+/g,'-')+'-'+Date.now()
         obj.topicRelevanceScore=guessTopicRelevance(obj)
@@ -560,11 +586,21 @@ export default function HomePage() {
       toast(id?'Contact updated ✓':'Contact added ✓','green')
     }
     function deleteContact(id: string) {
-      if(!confirm('Delete this contact? Cannot be undone.')) return
+      if(!confirm('Delete this contact? This can be recovered from Supabase if needed.')) return
       CONTACTS=CONTACTS.filter((c:any)=>c.id!==id)
       persist(); renderAll(); closeDetail()
-      deleteFromSupabase(id)
-      toast('Contact deleted','amber')
+      // Soft delete — sets deleted_at timestamp instead of hard delete
+      fetch('/api/contacts/' + id, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deleted_at: new Date().toISOString() })
+      }).then(() => {
+        toast('Contact deleted (recoverable from Supabase)','amber')
+      }).catch(() => {
+        // Fallback to hard delete
+        fetch('/api/contacts', { method:'DELETE', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ ids: [id] }) })
+        toast('Contact deleted','amber')
+      })
     }
     function markContacted(id: string) {
       const idx=CONTACTS.findIndex((c:any)=>c.id===id); if(idx===-1) return
