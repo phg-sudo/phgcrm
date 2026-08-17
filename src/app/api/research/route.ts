@@ -11,12 +11,12 @@ async function searchWeb(query: string): Promise<any[]> {
 
   if (!apiKey) throw new Error('SERPAPI_KEY not configured in Vercel env vars')
 
-  const url = `https://serpapi.com/search.json?q=${encodeURIComponent(query)}&num=5&api_key=${apiKey}`
+  const url = `https://serpapi.com/search?engine=google&q=${encodeURIComponent(query)}&num=5&api_key=${apiKey}`
   const res = await fetch(url)
   const data = await res.json()
 
   if (!res.ok || data.error) {
-    throw new Error(`Search failed: ${data.error || res.statusText}`)
+    throw new Error(data.error || `SerpApi error ${res.status}: ${res.statusText}`)
   }
 
   // Map SerpApi results to our format
