@@ -35,6 +35,8 @@ export async function POST(req: NextRequest) {
     location: body.location || null,
     business_size: body.businessSize || body.business_size || null,
     accreditation_status: body.accreditationStatus || body.accreditation_status || null,
+    lead_type: body.leadType || body.lead_type || null,
+    lead_stage: body.leadStage || body.lead_stage || null,
   }
   const { data, error } = await supabase.from('contacts').insert(contact).select().single()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
