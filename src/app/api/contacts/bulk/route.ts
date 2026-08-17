@@ -36,6 +36,8 @@ export async function POST(req: NextRequest) {
         location: c.location || undefined,
         business_size: c.businessSize || c.business_size || undefined,
         accreditation_status: c.accreditationStatus || c.accreditation_status || undefined,
+        lead_type: c.leadType || c.lead_type || undefined,
+        lead_stage: c.leadStage || c.lead_stage || undefined,
       }, 'CSV Import')
 
       if (result.action === 'created') created++
