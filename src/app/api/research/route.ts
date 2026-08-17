@@ -4,19 +4,27 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
 import { getSession } from '@/lib/auth'
 
-// ── Google Custom Search ─────────────────────────────────────────────
-async function googleSearch(query: string): Promise<any[]> {
-  const apiKey = process.env.GOOGLE_SEARCH_API_KEY
-  const cx = process.env.GOOGLE_SEARCH_CX // Custom Search Engine ID
+// ── Search using SerpApi (free tier: 100/month, no CC needed) ────────
+// Sign up at serpapi.com → get API key → add as SERPAPI_KEY in Vercel
+async function searchWeb(query: string): Promise<any[]> {
+  const apiKey = process.env.SERPAPI_KEY
 
-  if (!apiKey || !cx) throw new Error('Google Search API not configured')
+  if (!apiKey) throw new Error('SERPAPI_KEY not configured in Vercel env vars')
 
-  const url = `https://www.googleapis.com/customsearch/v1?key=${apiKey}&cx=${cx}&q=${encodeURIComponent(query)}&num=5`
+  const url = `https://serpapi.com/search.json?q=${encodeURIComponent(query)}&num=5&api_key=${apiKey}`
   const res = await fetch(url)
   const data = await res.json()
 
-  if (!res.ok) throw new Error(data.error?.message || 'Google Search failed')
-  return data.items || []
+  if (!res.ok || data.error) {
+    throw new Error(`Search failed: ${data.error || res.statusText}`)
+  }
+
+  // Map SerpApi results to our format
+  return (data.organic_results || []).slice(0, 5).map((r: any) => ({
+    title: r.title || '',
+    snippet: r.snippet || '',
+    link: r.link || '',
+  }))
 }
 
 // ── Claude summarization ─────────────────────────────────────────────
@@ -28,29 +36,6 @@ async function summarizeWithClaude(contact: any, searchResults: any[]): Promise<
     `[${i + 1}] ${r.title}\n${r.snippet}\nURL: ${r.link}`
   ).join('\n\n')
 
-  const prompt = `You are a research assistant for Paul H. Graham, a tax strategist and alternative investment advisor who works with 7-9 figure business owners.
-
-Paul is researching this contact for potential outreach:
-- Name: ${contact.name}
-- Company: ${contact.company || 'Unknown'}
-- Title: ${contact.title || 'Unknown'}
-- Industry: ${contact.industry || 'Unknown'}
-- Location: ${contact.location || 'Unknown'}
-
-Here are Google search results about this person:
-
-${snippets}
-
-Write a concise research brief (max 200 words) covering:
-1. Who they are and what they do
-2. Company size and business type (if found)
-3. Any relevant signals for Paul (wealth indicators, business ownership, investments, tax complexity)
-4. LinkedIn or social presence (if found)
-5. Any recent news or activity
-
-Be factual. Only include what was actually found. If something wasn't found, skip it.
-Do NOT include speculation. End with "Sources: [list the URLs used]"`
-
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -61,7 +46,30 @@ Do NOT include speculation. End with "Sources: [list the URLs used]"`
     body: JSON.stringify({
       model: 'claude-sonnet-4-6',
       max_tokens: 500,
-      messages: [{ role: 'user', content: prompt }]
+      messages: [{
+        role: 'user',
+        content: `You are a research assistant for Paul H. Graham, a tax strategist and alternative investment advisor who works with 7-9 figure business owners.
+
+Paul is researching this contact:
+- Name: ${contact.name}
+- Company: ${contact.company || 'Unknown'}
+- Title: ${contact.title || 'Unknown'}
+- Industry: ${contact.industry || 'Unknown'}
+- Location: ${contact.location || 'Unknown'}
+
+Google search results:
+
+${snippets}
+
+Write a concise research brief (max 200 words) covering:
+1. Who they are and what they do
+2. Company size and business type (if found)
+3. Wealth signals relevant to Paul (business ownership, investments, real estate, tax complexity)
+4. LinkedIn or social presence (if found)
+5. Any recent news or activity
+
+Only include what was actually found in the results. Skip anything not found. End with "Sources: [URLs used]"`
+      }]
     })
   })
 
@@ -73,24 +81,15 @@ Do NOT include speculation. End with "Sources: [list the URLs used]"`
 // ── Build smart search query ─────────────────────────────────────────
 function buildSearchQuery(contact: any): string {
   const parts: string[] = []
-
-  // Always include name — quoted for exact match
   if (contact.name) parts.push(`"${contact.name}"`)
-
-  // Add company if available
   if (contact.company) parts.push(`"${contact.company}"`)
-
-  // Add title or industry for specificity
   if (contact.title) parts.push(contact.title)
   else if (contact.industry) parts.push(contact.industry)
-
-  // Add location to narrow results
   if (contact.location) parts.push(contact.location.split(',')[0].trim())
-
   return parts.join(' ')
 }
 
-// ── POST — run research on a contact ────────────────────────────────
+// ── POST — run research ──────────────────────────────────────────────
 export async function POST(req: NextRequest) {
   const session = await getSession()
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -99,50 +98,36 @@ export async function POST(req: NextRequest) {
     const { contactId } = await req.json()
     if (!contactId) return NextResponse.json({ error: 'contactId required' }, { status: 400 })
 
-    // Get contact
     const { data: contact } = await supabase
-      .from('contacts')
-      .select('*')
-      .eq('id', contactId)
-      .single()
+      .from('contacts').select('*').eq('id', contactId).single()
 
     if (!contact) return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
     if (!contact.name) return NextResponse.json({ error: 'Contact has no name' }, { status: 400 })
 
-    // Build query and search
     const query = buildSearchQuery(contact)
-    const searchResults = await googleSearch(query)
+    const searchResults = await searchWeb(query)
 
     if (!searchResults.length) {
       return NextResponse.json({
-        research: `No results found for "${query}". Try adding more details like company or location to this contact.`,
-        query,
-        sources: [],
-        timestamp: new Date().toISOString()
+        research: `No results found for "${contact.name}". Try adding company, title, or location to this contact first.`,
+        query, sources: [], timestamp: new Date().toISOString()
       })
     }
 
-    // Summarize with Claude
     const summary = await summarizeWithClaude(contact, searchResults)
 
-    // Save research to contact notes field as a research block
-    const researchBlock = `\n\n--- RESEARCH (${new Date().toLocaleDateString()}) ---\n${summary}\n--- END RESEARCH ---`
-
-    // Append to existing notes without overwriting
+    // Save to contact
     const existingNotes = contact.notes || ''
-    // Remove old research block if exists
     const cleanedNotes = existingNotes.replace(/\n\n--- RESEARCH[\s\S]*?--- END RESEARCH ---/g, '').trim()
+    const researchBlock = `\n\n--- RESEARCH (${new Date().toLocaleDateString()}) ---\n${summary}\n--- END RESEARCH ---`
     const updatedNotes = cleanedNotes ? cleanedNotes + researchBlock : researchBlock.trim()
 
-    await supabase
-      .from('contacts')
-      .update({
-        notes: updatedNotes,
-        research_summary: summary,
-        research_timestamp: new Date().toISOString(),
-        research_query: query,
-      })
-      .eq('id', contactId)
+    await supabase.from('contacts').update({
+      notes: updatedNotes,
+      research_summary: summary,
+      research_timestamp: new Date().toISOString(),
+      research_query: query,
+    }).eq('id', contactId)
 
     return NextResponse.json({
       ok: true,
@@ -157,7 +142,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-// ── GET — get saved research for a contact ───────────────────────────
+// ── GET — get saved research ─────────────────────────────────────────
 export async function GET(req: NextRequest) {
   const session = await getSession()
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
