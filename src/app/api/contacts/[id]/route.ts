@@ -39,6 +39,12 @@ export async function PATCH(
       business_size: 'business_size',
       accreditation_status: 'accreditation_status',
       deleted_at: 'deleted_at',
+      lead_type: 'lead_type',
+      lead_stage: 'lead_stage',
+      newsletter_status: 'newsletter_status',
+      newsletter_asked_at: 'newsletter_asked_at',
+      research_summary: 'research_summary',
+      research_timestamp: 'research_timestamp',
     }
 
     for (const [bodyKey, dbKey] of Object.entries(fieldMap)) {
@@ -80,4 +86,3 @@ export async function DELETE(
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   return NextResponse.json({ ok: true })
 }
-
