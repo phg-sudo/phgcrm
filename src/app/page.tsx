@@ -479,17 +479,19 @@ export default function HomePage() {
           ${c.accreditationStatus?`<div class="detail-field"><div class="detail-field-label">Accreditation</div><div class="detail-field-val">${esc(c.accreditationStatus)}</div></div>`:''}
         </div>`:''}
         <div style="margin-bottom:14px"><div id="detail-strength">${strengthBar(c)}</div></div>
+        <div id="detail-research" style="margin-bottom:14px"></div>
         <div id="detail-tags" style="margin-bottom:14px"></div>
         <div id="detail-tasks" style="margin-bottom:14px"></div>
         <div id="detail-timeline" style="margin-bottom:14px"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-primary btn-sm" onclick="window.__phg.closeDetail();window.__phg.openDraft('${c.id}')">✦ Draft ${rec.channel}</button>
+          <button class="btn btn-sm" style="background:var(--purple-dim);color:var(--purple);border-color:rgba(124,58,237,0.2)" onclick="window.__phg.runResearch('${c.id}')">🔍 Research</button>
           <button class="btn btn-sm" onclick="window.__phg.closeDetail();window.__phg.openEdit('${c.id}')">✏️ Edit</button>
           <button class="btn btn-sm" onclick="window.__phg.markContacted('${c.id}')">✓ Mark contacted</button>
           <button class="btn btn-green btn-sm" onclick="window.__phg.openSchedule('${c.id}')">📅 Schedule meeting</button>
-          <button class="btn btn-sm" onclick="window.__phg.openFollowup('${c.id}')">✉ Send follow-up</button>
+          <button class="btn btn-sm" onclick="window.__phg.openFollowup('${c.id}')">✉ Follow-up</button>
+          <button class="btn btn-sm" onclick="window.__phg.sendNewsletterInvite('${c.id}','${esc(c.email||'')}','${esc(c.name||'')}')">📰 Newsletter invite</button>
           <button class="btn btn-sm" onclick="window.__phg.addToFocusList('${c.id}')">⭐ Focus list</button>
-          <button class="btn btn-sm" onclick="window.__phg.pushToGoogleContacts('${c.id}')">↑ Google Contacts</button>
           <button class="btn btn-danger btn-sm" onclick="window.__phg.deleteContact('${c.id}')">Delete</button>
         </div>`
       const ov = el('detail-overlay'); if(ov) ov.classList.remove('hidden')
@@ -497,6 +499,7 @@ export default function HomePage() {
       renderContactTags(id, 'detail-tags')
       renderContactTasks(id, 'detail-tasks')
       renderTimeline(id, 'detail-timeline')
+      renderResearchBox(id, 'detail-research')
     }
     function closeDetail() { const ov=el('detail-overlay'); if(ov) ov.classList.add('hidden') }
 
@@ -506,7 +509,7 @@ export default function HomePage() {
       const id = el('add-id') as HTMLInputElement; if(id) id.value=''
       const fields = ['a-name','a-company','a-title','a-email','a-phone','a-linkedin','a-facebook','a-notes','a-industry','a-location']
       fields.forEach(fid => { const e = el(fid) as HTMLInputElement; if(e) e.value='' })
-      const selects = ['a-folder','a-networth','a-tax','a-investor','a-bizowner','a-bizsize','a-accreditation']
+      const selects = ['a-folder','a-networth','a-tax','a-investor','a-bizowner','a-bizsize','a-accreditation','a-leadtype','a-leadstage']
       selects.forEach(fid => { const e = el(fid) as HTMLSelectElement; if(e) e.value='' })
       const lc = el('a-lastcontact') as HTMLInputElement; if(lc) lc.value=''
       const ov = el('add-overlay'); if(ov) ov.classList.remove('hidden')
@@ -524,6 +527,7 @@ export default function HomePage() {
       const biz = el('a-bizowner') as HTMLSelectElement
       if(biz) biz.value = c.businessOwner===true||c.businessOwner==='true'?'true':c.businessOwner===false||c.businessOwner==='false'?'false':''
       sf('a-bizsize',c.businessSize); sf('a-accreditation',c.accreditationStatus)
+      sf('a-leadtype',c.leadType); sf('a-leadstage',c.leadStage)
       sf('a-industry',c.industry); sf('a-location',c.location); sf('a-notes',c.lastNoteText)
       const ov = el('add-overlay'); if(ov) ov.classList.remove('hidden')
     }
@@ -544,6 +548,8 @@ export default function HomePage() {
         businessOwner:bizVal==='true'?true:bizVal==='false'?false:undefined,
         businessSize:(el('a-bizsize') as HTMLSelectElement)?.value,
         accreditationStatus:(el('a-accreditation') as HTMLSelectElement)?.value,
+        leadType:(el('a-leadtype') as HTMLSelectElement)?.value,
+        leadStage:(el('a-leadstage') as HTMLSelectElement)?.value,
         industry:g('a-industry'), location:g('a-location'), lastNoteText:g('a-notes')
       }
       if (id) {
@@ -1419,6 +1425,108 @@ export default function HomePage() {
       `
     }
 
+    // ── Research ──────────────────────────────────────────────────────
+    async function renderResearchBox(contactId: string, wrapId: string) {
+      const wrap = el(wrapId); if (!wrap) return
+      try {
+        const res = await fetch(`/api/research?contact_id=${contactId}`)
+        const data = await res.json()
+        if (!data.research) {
+          wrap.innerHTML = `
+            <div style="background:var(--purple-dim);border:1.5px solid rgba(124,58,237,0.15);border-radius:var(--rs);padding:12px 14px">
+              <div style="font-size:10px;color:var(--purple);font-weight:600;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px">Research</div>
+              <div style="font-size:13px;color:var(--text3)">No research yet. Click <strong>🔍 Research</strong> to gather info from Google about this contact.</div>
+            </div>`
+          return
+        }
+        const ts = data.timestamp ? new Date(data.timestamp).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) : ''
+        wrap.innerHTML = `
+          <div style="background:var(--purple-dim);border:1.5px solid rgba(124,58,237,0.15);border-radius:var(--rs);padding:12px 14px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+              <div style="font-size:10px;color:var(--purple);font-weight:600;text-transform:uppercase;letter-spacing:0.06em">Research ${ts ? '· ' + ts : ''}</div>
+              <button class="btn btn-ghost btn-sm" style="font-size:11px;padding:3px 8px" onclick="window.__phg.runResearch('${contactId}')">↻ Refresh</button>
+            </div>
+            <div style="font-size:13px;color:var(--text2);line-height:1.7;white-space:pre-wrap">${esc(data.research)}</div>
+          </div>`
+      } catch(e) { wrap.innerHTML = '' }
+    }
+
+    async function runResearch(contactId: string) {
+      const wrap = el('detail-research')
+      if (wrap) wrap.innerHTML = `
+        <div style="background:var(--purple-dim);border:1.5px solid rgba(124,58,237,0.15);border-radius:var(--rs);padding:12px 14px">
+          <div style="font-size:10px;color:var(--purple);font-weight:600;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:8px">Research</div>
+          <div style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text3)">
+            <div class="ai-dot"></div><div class="ai-dot"></div><div class="ai-dot"></div>
+            Searching Google and summarizing...
+          </div>
+        </div>`
+      try {
+        const res = await fetch('/api/research', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contactId })
+        })
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error)
+        // Refresh the research box
+        await renderResearchBox(contactId, 'detail-research')
+        // Update contact notes in local state
+        const idx = CONTACTS.findIndex((c:any) => c.id === contactId)
+        if (idx > -1 && data.research) {
+          CONTACTS[idx].researchSummary = data.research
+          CONTACTS[idx].researchTimestamp = data.timestamp
+        }
+        toast('Research complete ✓', 'green')
+      } catch(e: any) {
+        if (wrap) wrap.innerHTML = `<div style="background:var(--red-dim);border:1.5px solid rgba(220,38,38,0.15);border-radius:var(--rs);padding:12px 14px;font-size:13px;color:var(--red)">Research failed: ${e.message}</div>`
+        toast('Research failed: ' + e.message, 'red')
+      }
+    }
+
+    // ── Newsletter invite ─────────────────────────────────────────────
+    async function sendNewsletterInvite(contactId: string, email: string, name: string) {
+      if (!email) { toast('This contact has no email address', 'amber'); return }
+      if (!confirm(`Send newsletter invite to ${name} (${email})?`)) return
+
+      const firstName = name.split(' ')[0] || name
+      const subject = `Quick question, ${firstName}`
+      const body = `Hey ${firstName},
+
+I put out a weekly newsletter for business owners focused on tax strategy, alternative investments, and building real wealth — the stuff most advisors don't talk about.
+
+Would you like me to add you to the list?
+
+Just reply "yes" and I'll get you added.
+
+— Paul H. Graham
+Investor's Guide to Joy`
+
+      try {
+        const res = await fetch('/api/email/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contactId, to: email, subject, emailBody: body, asDraft: true })
+        })
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error)
+
+        // Mark newsletter status
+        await supabaseUpdateContact(contactId, { newsletter_status: 'asked', newsletter_asked_at: new Date().toISOString() })
+        toast(`Newsletter invite saved as Gmail draft for ${name} ✓`, 'green')
+      } catch(e: any) { toast('Failed: ' + e.message, 'red') }
+    }
+
+    async function supabaseUpdateContact(id: string, fields: any) {
+      try {
+        await fetch('/api/contacts/' + id, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(fields)
+        })
+      } catch(e) {}
+    }
+
     // ── Dedup scanner ────────────────────────────────────────────────
     async function scanDuplicates() {
       const ov = document.getElementById('dedup-overlay'); if (ov) ov.classList.remove('hidden')
@@ -1677,6 +1785,7 @@ export default function HomePage() {
       addToFocusList, completeFocusItem, removeFocusItem, syncCalendar,
       openSchedule, openFollowup, closeEmailModal, sendEmail,
       scanDuplicates, mergePair, skipPair, mergeAll,
+      runResearch, sendNewsletterInvite,
     }
     function toggleExpand(id: string) { el('exp-'+id)?.classList.toggle('open') }
 
@@ -2086,6 +2195,8 @@ export default function HomePage() {
             <div className="field"><label>Business owner</label><select id="a-bizowner"><option value="">Unknown</option><option value="true">Yes</option><option value="false">No</option></select></div>
             <div className="field"><label>Business size</label><select id="a-bizsize"><option value="">Unknown</option><option value="solopreneur">Solopreneur</option><option value="1-10">1–10 employees</option><option value="11-50">11–50 employees</option><option value="51-200">51–200 employees</option><option value="201-500">201–500 employees</option><option value="500+">500+ employees</option></select></div>
             <div className="field"><label>Accreditation status</label><select id="a-accreditation"><option value="">Unknown</option><option value="accredited">Accredited investor</option><option value="qualified">Qualified purchaser</option><option value="not-accredited">Not accredited</option><option value="pending">Pending verification</option></select></div>
+            <div className="field"><label>Lead type</label><select id="a-leadtype"><option value="">Not set</option><option value="investor">Investor</option><option value="buyer">Buyer</option><option value="seller">Seller</option><option value="referral_partner">Referral Partner</option><option value="client">Client</option><option value="coi">COI</option></select></div>
+            <div className="field"><label>Lead stage</label><select id="a-leadstage"><option value="">Not set</option><optgroup label="Investor"><option value="new_lead">New Lead</option><option value="contacted">Contacted</option><option value="qualified">Qualified</option><option value="meeting_set">Meeting Set</option><option value="proposal_sent">Proposal Sent</option><option value="active_client">Active Client</option><option value="closed_lost">Closed Lost</option></optgroup><optgroup label="Buyer"><option value="buyer_new">New Buyer</option><option value="buyer_contacted">Contacted</option><option value="buyer_qualified">Qualified</option><option value="buyer_pre_approved">Pre-Approved</option><option value="buyer_showing">Showing</option><option value="buyer_offer">Offer Made</option><option value="buyer_contract">Under Contract</option><option value="buyer_closed">Closed</option></optgroup><optgroup label="Seller"><option value="seller_new">New Seller</option><option value="seller_contacted">Contacted</option><option value="seller_qualified">Qualified</option><option value="seller_appt">Appointment Set</option><option value="seller_listed">Listed</option><option value="seller_contract">Under Contract</option><option value="seller_closed">Closed</option></optgroup></select></div>
             <div className="field"><label>Industry</label><input type="text" id="a-industry" placeholder="e.g. Real Estate" /></div>
             <div className="field"><label>Location</label><input type="text" id="a-location" placeholder="e.g. Austin TX" /></div>
           </div>
