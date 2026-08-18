@@ -1490,28 +1490,78 @@ export default function HomePage() {
       if (!confirm(`Send newsletter invite to ${name} (${email})?`)) return
 
       const firstName = name.split(' ')[0] || name
-      const subject = `Quick question, ${firstName}`
-      const body = `Hey ${firstName},
+      const subject = `You should be on this list, ${firstName}`
 
-I put out a weekly newsletter for business owners focused on tax strategy, alternative investments, and building real wealth — the stuff most advisors don't talk about.
-
-Would you like me to add you to the list?
-
-Just reply "yes" and I'll get you added.
-
-— Paul H. Graham
-Investor's Guide to Joy`
+      const htmlBody = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Join Taxes &amp; Exits</title>
+<style>
+@media screen and (max-width: 600px) {
+  .container { width: 100% !important; border-radius: 0 !important; }
+  .padding-mobile { padding: 30px 20px !important; }
+  .headline { font-size: 24px !important; }
+}
+</style>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f4f7f6; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #333333; -webkit-font-smoothing: antialiased;">
+<table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f4f7f6; padding: 40px 10px;">
+<tr><td align="center">
+<table class="container" width="600" cellpadding="0" cellspacing="0" border="0" style="background-color: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.08);">
+<!-- Header -->
+<tr>
+<td align="center" style="background-color: #0f172a; padding: 45px 20px;">
+<h1 style="color: #ffffff; margin: 0; font-size: 32px; font-weight: 700; letter-spacing: -0.5px;">Taxes &amp; Exits</h1>
+<p style="color: #ff751f; margin: 10px 0 0 0; font-size: 16px;">Strategic insights for your financial future.</p>
+</td>
+</tr>
+<!-- Body -->
+<tr>
+<td class="padding-mobile" style="padding: 50px 50px 40px 50px; text-align: left;">
+<h2 class="headline" style="margin: 0 0 20px 0; color: #0f172a; font-size: 26px; font-weight: 700;">Master your wealth. Maximize your exit.</h2>
+<p style="margin: 0 0 20px 0; font-size: 16px; line-height: 1.6; color: #475569;">Hi ${firstName},</p>
+<p style="margin: 0 0 20px 0; font-size: 16px; line-height: 1.6; color: #475569;">I put out a weekly newsletter for business owners focused on tax strategy, alternative investments, and building real wealth — the stuff most advisors don't talk about.</p>
+<p style="margin: 0 0 30px 0; font-size: 16px; line-height: 1.6; color: #475569;">Whether you're building a business, planning a lucrative exit, or simply looking to optimize your tax liabilities, we deliver actionable, high-level strategies directly to your inbox.</p>
+<!-- CTA Button -->
+<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 40px 0;">
+<tr><td align="center">
+<a href="https://taxesandexits.beehiiv.com" target="_blank" style="display: inline-block; padding: 16px 40px; background-color: #ff751f; color: #ffffff; font-size: 18px; font-weight: 600; text-decoration: none; border-radius: 30px; box-shadow: 0 4px 6px rgba(59,130,246,0.25);">Subscribe Now</a>
+</td></tr>
+</table>
+<p style="margin: 0; font-size: 16px; line-height: 1.6; color: #475569;">See you on the inside,<br>
+<a href="https://www.linkedin.com/in/investorsguidetojoy/" target="_blank" style="color: #0f172a; text-decoration: none; font-weight: 700;">Paul H. Graham</a></p>
+</td>
+</tr>
+<!-- Footer -->
+<tr>
+<td style="background-color: #f8fafc; padding: 30px 40px; text-align: center; border-top: 1px solid #e2e8f0;">
+<p style="margin: 0 0 10px 0; font-size: 13px; color: #64748b; line-height: 1.5;">You are receiving this email because you requested an invitation or opted in via our website.</p>
+<p style="margin: 0; font-size: 13px; color: #94a3b8;">&copy; 2026 Taxes &amp; Exits. All rights reserved.</p>
+</td>
+</tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>`
 
       try {
         const res = await fetch('/api/email/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contactId, to: email, subject, emailBody: body, asDraft: true })
+          body: JSON.stringify({
+            contactId,
+            to: email,
+            subject,
+            emailBody: htmlBody,
+            isHtml: true,
+            asDraft: true
+          })
         })
         const data = await res.json()
         if (!res.ok) throw new Error(data.error)
-
-        // Mark newsletter status
         await supabaseUpdateContact(contactId, { newsletter_status: 'asked', newsletter_asked_at: new Date().toISOString() })
         toast(`Newsletter invite saved as Gmail draft for ${name} ✓`, 'green')
       } catch(e: any) { toast('Failed: ' + e.message, 'red') }
