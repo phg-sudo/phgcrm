@@ -4,23 +4,29 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
 import { getSession } from '@/lib/auth'
 
-// ── Search using SerpApi (free tier: 100/month, no CC needed) ────────
-// Sign up at serpapi.com → get API key → add as SERPAPI_KEY in Vercel
+// ── Search using Serper.dev (free: 2,500 searches/month, no CC needed) ─
+// Sign up at serper.dev → get API key → add as SERPER_API_KEY in Vercel
 async function searchWeb(query: string): Promise<any[]> {
-  const apiKey = process.env.SERPAPI_KEY
+  const apiKey = process.env.SERPER_API_KEY
 
-  if (!apiKey) throw new Error('SERPAPI_KEY not configured in Vercel env vars')
+  if (!apiKey) throw new Error('SERPER_API_KEY not configured in Vercel env vars — sign up free at serper.dev')
 
-  const url = `https://serpapi.com/search?engine=google&q=${encodeURIComponent(query)}&num=5&api_key=${apiKey}`
-  const res = await fetch(url)
+  const res = await fetch('https://google.serper.dev/search', {
+    method: 'POST',
+    headers: {
+      'X-API-KEY': apiKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ q: query, num: 5 })
+  })
+
   const data = await res.json()
 
-  if (!res.ok || data.error) {
-    throw new Error(data.error || `SerpApi error ${res.status}: ${res.statusText}`)
+  if (!res.ok) {
+    throw new Error(`Serper error ${res.status}: ${data.message || JSON.stringify(data)}`)
   }
 
-  // Map SerpApi results to our format
-  return (data.organic_results || []).slice(0, 5).map((r: any) => ({
+  return (data.organic || []).slice(0, 5).map((r: any) => ({
     title: r.title || '',
     snippet: r.snippet || '',
     link: r.link || '',
