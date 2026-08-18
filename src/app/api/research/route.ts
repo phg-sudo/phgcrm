@@ -34,27 +34,23 @@ async function searchWeb(query: string): Promise<any[]> {
 }
 
 // ── Claude summarization ─────────────────────────────────────────────
-async function summarizeWithClaude(contact: any, searchResults: any[]): Promise<string> {
-  const apiKey = process.env.ANTHROPIC_API_KEY
-  if (!apiKey) throw new Error('Anthropic API key not configured')
+// ── Gemini summarization (free: 1,500 requests/day, no CC needed) ───
+// Sign up at aistudio.google.com → Get API key → add as GEMINI_API_KEY in Vercel
+async function summarizeWithGemini(contact: any, searchResults: any[]): Promise<string> {
+  const apiKey = process.env.GEMINI_API_KEY
+
+  // If no Gemini key, return formatted raw results instead
+  if (!apiKey) {
+    return searchResults.map((r: any, i: number) =>
+      `${i + 1}. ${r.title}\n${r.snippet}\n${r.link}`
+    ).join('\n\n')
+  }
 
   const snippets = searchResults.map((r: any, i: number) =>
     `[${i + 1}] ${r.title}\n${r.snippet}\nURL: ${r.link}`
   ).join('\n\n')
 
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01'
-    },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 500,
-      messages: [{
-        role: 'user',
-        content: `You are a research assistant for Paul H. Graham, a tax strategist and alternative investment advisor who works with 7-9 figure business owners.
+  const prompt = `You are a research assistant for Paul H. Graham, a tax strategist and alternative investment advisor who works with 7-9 figure business owners.
 
 Paul is researching this contact:
 - Name: ${contact.name}
@@ -64,7 +60,6 @@ Paul is researching this contact:
 - Location: ${contact.location || 'Unknown'}
 
 Google search results:
-
 ${snippets}
 
 Write a concise research brief (max 200 words) covering:
@@ -75,13 +70,33 @@ Write a concise research brief (max 200 words) covering:
 5. Any recent news or activity
 
 Only include what was actually found in the results. Skip anything not found. End with "Sources: [URLs used]"`
-      }]
-    })
-  })
+
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { maxOutputTokens: 600, temperature: 0.3 }
+      })
+    }
+  )
 
   const data = await res.json()
-  if (!res.ok) throw new Error(data.error?.message || 'Claude API error')
-  return data.content?.[0]?.text || 'No summary generated'
+
+  if (!res.ok) {
+    // Graceful fallback — return raw results if Gemini fails
+    const errMsg = data.error?.message || `Gemini error ${res.status}`
+    console.error('Gemini error:', errMsg)
+    return `Search results for ${contact.name}:\n\n` + searchResults.map((r: any, i: number) =>
+      `${i + 1}. ${r.title}\n${r.snippet}\nSource: ${r.link}`
+    ).join('\n\n')
+  }
+
+  return data.candidates?.[0]?.content?.parts?.[0]?.text || searchResults.map((r: any, i: number) =>
+    `${i + 1}. ${r.title}\n${r.snippet}`
+  ).join('\n\n')
 }
 
 // ── Build smart search query ─────────────────────────────────────────
@@ -120,7 +135,7 @@ export async function POST(req: NextRequest) {
       })
     }
 
-    const summary = await summarizeWithClaude(contact, searchResults)
+    const summary = await summarizeWithGemini(contact, searchResults)
 
     // Save to contact
     const existingNotes = contact.notes || ''
