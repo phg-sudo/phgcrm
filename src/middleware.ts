@@ -8,6 +8,7 @@ const PUBLIC_PATHS = [
   '/api/oauth',
   '/oauth/authorize',
   '/.well-known',
+  '/api/test-env',
 ]
 
 export function middleware(req: NextRequest) {
