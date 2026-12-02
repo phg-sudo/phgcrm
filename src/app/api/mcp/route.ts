@@ -27,7 +27,7 @@ async function verifyMCPAuth(req: NextRequest): Promise<string | null> {
 
   if (!data) return null
   if (new Date(data.expires_at) < new Date()) return null
-  return data.scope || SCOPE_FULL
+  return data.scope // toolsForScope decides what a missing scope means
 }
 
 // ── Tool definitions (what Claude sees) ─────────────────────────────
@@ -422,7 +422,7 @@ async function executeTool(name: string, input: any): Promise<any> {
 
     const values: any[] = []
     for (let from = 0; ; from += 1000) {
-      const { data, error } = await supabase.from('contacts').select(column).is('deleted_at', null).range(from, from + 999)
+      const { data, error } = await supabase.from('contacts').select(column).is('deleted_at', null).order('id').range(from, from + 999)
       if (error) return { error: error.message }
       data.forEach((r: any) => values.push(r[column]))
       if (data.length < 1000) break

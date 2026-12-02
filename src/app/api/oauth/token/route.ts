@@ -38,7 +38,10 @@ export async function POST(req: NextRequest) {
     if (!client_secret && basic.startsWith('Basic ')) {
       const decoded = Buffer.from(basic.slice(6), 'base64').toString()
       const i = decoded.indexOf(':')
-      if (i >= 0) client_secret = decodeURIComponent(decoded.slice(i + 1))
+      if (i >= 0) {
+        const raw = decoded.slice(i + 1)
+        try { client_secret = decodeURIComponent(raw) } catch { client_secret = raw }
+      }
     }
 
     if (grant_type !== 'authorization_code') {
@@ -93,20 +96,24 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'invalid_grant', error_description: 'PKCE verification failed' }, { status: 400, headers: corsHeaders() })
     }
 
-    // Mark code as used
-    await supabase.from('oauth_codes').update({ used: true }).eq('id', authCode.id)
+    // Mark code as used. Atomic: only one concurrent exchange can flip used false -> true.
+    const { data: claimed } = await supabase.from('oauth_codes').update({ used: true }).eq('id', authCode.id).eq('used', false).select('id')
+    if (!claimed || claimed.length !== 1) {
+      return NextResponse.json({ error: 'invalid_grant', error_description: 'Invalid or expired code' }, { status: 400, headers: corsHeaders() })
+    }
 
     // Issue access token
     const accessToken = randomBytes(32).toString('hex')
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) // 30 days
 
-    await supabase.from('oauth_tokens').insert({
+    const { error: insertError } = await supabase.from('oauth_tokens').insert({
       access_token: accessToken,
       client_id,
       user_id: authCode.user_id,
       scope: authCode.scope || 'mcp:tools',
       expires_at: expiresAt.toISOString(),
     })
+    if (insertError) throw new Error('Could not issue token')
 
     return NextResponse.json({
       access_token: accessToken,

@@ -24,16 +24,25 @@ test('safeEqual', () => {
   assert.equal(safeEqual('abc', 'abcd'), false)
 })
 
-import { normalizeScope, toolsForScope, groupCounts, READ_TOOLS, WRITE_TOOLS, OTHER_LABEL } from './mcp-access.ts'
+import { normalizeScope, toolsForScope, groupCounts, isSafeRedirectUri, READ_TOOLS, WRITE_TOOLS, OTHER_LABEL } from './mcp-access.ts'
 
-test('normalizeScope accepts known scopes, defaults, rejects unknown', () => {
+test('normalizeScope keeps known scopes, drops unknown, defaults when none left', () => {
   assert.equal(normalizeScope(undefined), 'mcp:tools')
   assert.equal(normalizeScope(''), 'mcp:tools')
   assert.equal(normalizeScope('crm:read'), 'crm:read')
   assert.equal(normalizeScope('crm:read crm:read'), 'crm:read')
-  assert.equal(normalizeScope('crm:read admin'), null)
-  assert.equal(normalizeScope('crm:write'), null)
+  assert.equal(normalizeScope('crm:read admin'), 'crm:read')
+  assert.equal(normalizeScope('openid offline_access'), 'mcp:tools')
   assert.equal(normalizeScope(5), null)
+  assert.equal(normalizeScope({}), null)
+})
+
+test('isSafeRedirectUri allows https and loopback http only', () => {
+  assert.equal(isSafeRedirectUri('https://claude.ai/api/mcp/auth_callback'), true)
+  assert.equal(isSafeRedirectUri('http://localhost:3000/cb'), true)
+  assert.equal(isSafeRedirectUri('http://evil.example/cb'), false)
+  assert.equal(isSafeRedirectUri('javascript:alert(1)'), false)
+  assert.equal(isSafeRedirectUri(5), false)
 })
 
 test('crm:read can call only read tools', () => {
@@ -44,15 +53,21 @@ test('crm:read can call only read tools', () => {
 })
 
 test('mcp:tools, missing and combined scopes', () => {
-  for (const s of ['mcp:tools', null, undefined, '']) {
+  for (const s of ['mcp:tools', null, undefined]) {
     const t = toolsForScope(s)
     for (const n of [...READ_TOOLS, ...WRITE_TOOLS]) assert.equal(t.has(n), true, n)
   }
   assert.equal(toolsForScope('crm:read mcp:tools').has('add_note'), true)
 })
 
-test('unknown scope grants nothing', () => {
-  assert.equal(toolsForScope('bogus').size, 0)
+test('unknown, empty, blank and odd-typed scopes grant nothing', () => {
+  for (const s of ['bogus', '', '  ', [], {}, 5]) assert.equal(toolsForScope(s).size, 0, JSON.stringify(s))
+})
+
+test('array scope is read like a joined string', () => {
+  assert.equal(toolsForScope(['crm:read']).has('add_note'), false)
+  assert.equal(toolsForScope(['crm:read']).has('list_contacts'), true)
+  assert.equal(toolsForScope(['mcp:tools']).has('add_note'), true)
 })
 
 test('groupCounts merges groups under 5 and never leaks small groups', () => {
@@ -73,4 +88,16 @@ test('groupCounts merges groups under 5 and never leaks small groups', () => {
 test('groupCounts with nothing small has no other row; empty input is empty', () => {
   assert.deepEqual(groupCounts(Array(5).fill('A')), [{ group: 'A', count: 5 }])
   assert.deepEqual(groupCounts([]), [])
+})
+
+test('groupCounts: other is never under 5 and total under 5 shows nothing', () => {
+  // one small group of 1 plus a big group of 5: the big group is folded in
+  assert.deepEqual(groupCounts([...Array(5).fill('A'), 'B']), [{ group: OTHER_LABEL, count: 6 }])
+  assert.deepEqual(groupCounts(['B', 'C']), [])
+  assert.deepEqual(groupCounts([...Array(5).fill('A'), ...Array(5).fill('C'), 'B']), [{ group: 'A', count: 5 }, { group: OTHER_LABEL, count: 6 }])
+})
+
+test('groupCounts: a real value equal to the other label is mapped to unknown', () => {
+  const r = groupCounts(Array(5).fill(OTHER_LABEL))
+  assert.deepEqual(r, [{ group: 'unknown', count: 5 }])
 })
