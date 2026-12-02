@@ -8,6 +8,8 @@ function AuthorizeContent() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const scopes = (params.get('scope') || '').split(' ')
+  const isReadOnly = scopes.includes('crm:read') && !scopes.includes('mcp:tools')
 
   async function handleAuthorize(e: React.FormEvent) {
     e.preventDefault()
@@ -65,8 +67,8 @@ function AuthorizeContent() {
           <div className="box-title">Claude is requesting access</div>
           <div className="scope">Read contacts and scores</div>
           <div className="scope">View tasks and focus list</div>
-          <div className="scope">Log interactions and notes</div>
-          <div className="scope">Add contacts and tasks</div>
+          {!isReadOnly && <div className="scope">Log interactions and notes</div>}
+          {!isReadOnly && <div className="scope">Add contacts and tasks</div>}
         </div>
         <div className="divider"></div>
         <h2>Sign in to authorize</h2>

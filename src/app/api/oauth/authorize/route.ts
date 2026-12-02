@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
 import { verifyPassword } from '@/lib/auth'
 import { randomBytes } from 'crypto'
+import { normalizeScope } from '@/lib/mcp-access'
 
 export async function GET(req: NextRequest) {
   // Redirect GET requests to the login page
@@ -19,6 +20,11 @@ export async function POST(req: NextRequest) {
 
     if (!email || !password || !client_id || !redirect_uri) {
       return NextResponse.json({ error: 'invalid_request', error_description: 'Missing required fields' }, { status: 400 })
+    }
+
+    const grantedScope = normalizeScope(scope)
+    if (!grantedScope) {
+      return NextResponse.json({ error: 'invalid_scope', error_description: 'Unknown scope' }, { status: 400 })
     }
 
     // PKCE (S256) is required. A missing method defaults to S256 per the old behaviour; 'plain' is refused.
@@ -63,7 +69,7 @@ export async function POST(req: NextRequest) {
       redirect_uri,
       code_challenge,
       code_challenge_method: 'S256',
-      scope: scope || 'mcp:tools',
+      scope: grantedScope,
       user_id: user.id,
       expires_at: expiresAt.toISOString(),
     })

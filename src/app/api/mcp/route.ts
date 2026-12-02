@@ -2,31 +2,32 @@ export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
-import { safeEqual } from '@/lib/mcp-access'
+import { safeEqual, toolsForScope, SCOPE_FULL, groupCounts } from '@/lib/mcp-access'
 
 const BASE_URL = process.env.NEXTAUTH_URL || 'https://phgcrmv.vercel.app'
 
 // ── MCP Authentication — supports OAuth tokens + legacy MCP_SECRET ───
-async function verifyMCPAuth(req: NextRequest): Promise<boolean> {
+// Returns the token's scope string, or null if not authorized.
+async function verifyMCPAuth(req: NextRequest): Promise<string | null> {
   const auth = req.headers.get('authorization') || ''
   const token = auth.replace('Bearer ', '').trim()
-  if (!token) return false
+  if (!token) return null
 
   // Legacy: static MCP_SECRET (for Claude Desktop / API usage).
   // It is FULL access (all tools, read and write) and has no scope. Keep it secret;
   // read-only access must use an OAuth token with scope crm:read.
-  if (process.env.MCP_SECRET && safeEqual(token, process.env.MCP_SECRET)) return true
+  if (process.env.MCP_SECRET && safeEqual(token, process.env.MCP_SECRET)) return SCOPE_FULL
 
   // OAuth: verify token against database
   const { data } = await supabase
     .from('oauth_tokens')
-    .select('id, expires_at')
+    .select('id, expires_at, scope')
     .eq('access_token', token)
     .single()
 
-  if (!data) return false
-  if (new Date(data.expires_at) < new Date()) return false
-  return true
+  if (!data) return null
+  if (new Date(data.expires_at) < new Date()) return null
+  return data.scope || SCOPE_FULL
 }
 
 // ── Tool definitions (what Claude sees) ─────────────────────────────
@@ -145,6 +146,17 @@ const TOOLS = [
         title: { type: 'string', description: 'Job title' },
         source_folder: { type: 'string', description: 'Source e.g. GoBundance, Referral, Podcast Guest' },
         notes: { type: 'string', description: 'Initial notes about this contact' },
+      }
+    }
+  },
+  {
+    name: 'contact_counts',
+    description: 'Counts of contacts grouped by industry or lead stage. No names or ids. Groups under 5 are merged into "other (under 5)".',
+    inputSchema: {
+      type: 'object',
+      required: ['group_by'],
+      properties: {
+        group_by: { type: 'string', enum: ['industry', 'stage'], description: 'Column to group by' },
       }
     }
   },
@@ -403,6 +415,21 @@ async function executeTool(name: string, input: any): Promise<any> {
     return { ok: true, contact_id: newContact.id, message: `${input.name} added to CRM` }
   }
 
+  if (name === 'contact_counts') {
+    // stage = lead_stage. No revenue or state column exists (see PR notes).
+    const column = ({ industry: 'industry', stage: 'lead_stage' } as Record<string, string>)[input.group_by]
+    if (!column) return { error: 'group_by must be industry or stage' }
+
+    const values: any[] = []
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase.from('contacts').select(column).is('deleted_at', null).range(from, from + 999)
+      if (error) return { error: error.message }
+      data.forEach((r: any) => values.push(r[column]))
+      if (data.length < 1000) break
+    }
+    return { group_by: input.group_by, total: values.length, groups: groupCounts(values) }
+  }
+
   if (name === 'get_daily_stats') {
     const today = new Date().toISOString().slice(0, 10)
     const { data } = await supabase.from('daily_activity').select('*').eq('activity_date', today).single()
@@ -428,8 +455,8 @@ async function executeTool(name: string, input: any): Promise<any> {
 
 // ── MCP Protocol Handler ──────────────────────────────────────────────
 export async function POST(req: NextRequest) {
-  const authorized = await verifyMCPAuth(req)
-  if (!authorized) {
+  const scope = await verifyMCPAuth(req)
+  if (!scope) {
     return NextResponse.json(
       { error: 'Unauthorized' },
       {
@@ -459,10 +486,12 @@ export async function POST(req: NextRequest) {
     }
 
     // MCP: list tools
+    const allowed = toolsForScope(scope)
+
     if (method === 'tools/list') {
       return NextResponse.json({
         jsonrpc: '2.0', id,
-        result: { tools: TOOLS }
+        result: { tools: TOOLS.filter(t => allowed.has(t.name)) }
       })
     }
 
@@ -470,6 +499,12 @@ export async function POST(req: NextRequest) {
     if (method === 'tools/call') {
       const toolName = params?.name
       const toolInput = params?.arguments || {}
+      if (!allowed.has(toolName)) {
+        return NextResponse.json({
+          jsonrpc: '2.0', id,
+          error: { code: -32001, message: 'Tool not permitted for this token' }
+        })
+      }
       const result = await executeTool(toolName, toolInput)
       return NextResponse.json({
         jsonrpc: '2.0', id,
@@ -494,8 +529,8 @@ export async function POST(req: NextRequest) {
 
 // GET — MCP discovery + proper OAuth 401 for unauthenticated requests
 export async function GET(req: NextRequest) {
-  const auth = req.headers.get('authorization')
-  if (!auth) {
+  const scope = await verifyMCPAuth(req)
+  if (!scope) {
     return NextResponse.json(
       { error: 'Unauthorized', resource_metadata: `${BASE_URL}/.well-known/oauth-protected-resource` },
       {
@@ -512,6 +547,6 @@ export async function GET(req: NextRequest) {
     description: 'Read and write contacts, tasks, notes, and activity from the PHG Relationship Intelligence CRM',
     version: '1.0.0',
     endpoint: `${BASE_URL}/api/mcp`,
-    tools: TOOLS.map(t => ({ name: t.name, description: t.description }))
+    tools: TOOLS.filter(t => toolsForScope(scope).has(t.name)).map(t => ({ name: t.name, description: t.description }))
   })
 }

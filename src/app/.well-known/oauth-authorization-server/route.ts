@@ -8,7 +8,7 @@ export async function GET() {
     authorization_endpoint: `${base}/oauth/authorize`,
     token_endpoint: `${base}/api/oauth/token`,
     registration_endpoint: `${base}/api/oauth/register`,
-    scopes_supported: ['mcp:tools'],
+    scopes_supported: ['mcp:tools', 'crm:read'],
     response_types_supported: ['code'],
     grant_types_supported: ['authorization_code'],
     code_challenge_methods_supported: ['S256'],

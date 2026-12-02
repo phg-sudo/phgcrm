@@ -6,7 +6,7 @@ export async function GET() {
   return NextResponse.json({
     resource: `${base}/api/mcp`,
     authorization_servers: [base],
-    scopes_supported: ['mcp:tools'],
+    scopes_supported: ['mcp:tools', 'crm:read'],
     bearer_methods_supported: ['header'],
   }, {
     headers: {

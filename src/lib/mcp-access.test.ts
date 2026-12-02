@@ -23,3 +23,54 @@ test('safeEqual', () => {
   assert.equal(safeEqual('abc', 'abd'), false)
   assert.equal(safeEqual('abc', 'abcd'), false)
 })
+
+import { normalizeScope, toolsForScope, groupCounts, READ_TOOLS, WRITE_TOOLS, OTHER_LABEL } from './mcp-access.ts'
+
+test('normalizeScope accepts known scopes, defaults, rejects unknown', () => {
+  assert.equal(normalizeScope(undefined), 'mcp:tools')
+  assert.equal(normalizeScope(''), 'mcp:tools')
+  assert.equal(normalizeScope('crm:read'), 'crm:read')
+  assert.equal(normalizeScope('crm:read crm:read'), 'crm:read')
+  assert.equal(normalizeScope('crm:read admin'), null)
+  assert.equal(normalizeScope('crm:write'), null)
+  assert.equal(normalizeScope(5), null)
+})
+
+test('crm:read can call only read tools', () => {
+  const t = toolsForScope('crm:read')
+  for (const n of READ_TOOLS) assert.equal(t.has(n), true, n)
+  for (const n of WRITE_TOOLS) assert.equal(t.has(n), false, n)
+  assert.equal(t.has('contact_counts'), true)
+})
+
+test('mcp:tools, missing and combined scopes', () => {
+  for (const s of ['mcp:tools', null, undefined, '']) {
+    const t = toolsForScope(s)
+    for (const n of [...READ_TOOLS, ...WRITE_TOOLS]) assert.equal(t.has(n), true, n)
+  }
+  assert.equal(toolsForScope('crm:read mcp:tools').has('add_note'), true)
+})
+
+test('unknown scope grants nothing', () => {
+  assert.equal(toolsForScope('bogus').size, 0)
+})
+
+test('groupCounts merges groups under 5 and never leaks small groups', () => {
+  const vals = [
+    ...Array(6).fill('Healthcare'), ...Array(5).fill('healthcare '), // 11, case/space merged
+    ...Array(5).fill('Law'),
+    ...Array(4).fill('Dental'), 'Tech', 'Tech', null, '',
+  ]
+  const r = groupCounts(vals)
+  assert.deepEqual(r, [
+    { group: 'Healthcare', count: 11 },
+    { group: 'Law', count: 5 },
+    { group: OTHER_LABEL, count: 4 + 2 + 2 },
+  ])
+  assert.equal(r.every(x => x.group === OTHER_LABEL || x.count >= 5), true)
+})
+
+test('groupCounts with nothing small has no other row; empty input is empty', () => {
+  assert.deepEqual(groupCounts(Array(5).fill('A')), [{ group: 'A', count: 5 }])
+  assert.deepEqual(groupCounts([]), [])
+})
