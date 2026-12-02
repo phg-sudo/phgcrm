@@ -21,6 +21,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'invalid_request', error_description: 'Missing required fields' }, { status: 400 })
     }
 
+    // PKCE (S256) is required. A missing method defaults to S256 per the old behaviour; 'plain' is refused.
+    if (!code_challenge || (code_challenge_method && code_challenge_method !== 'S256')) {
+      return NextResponse.json({ error: 'invalid_request', error_description: 'PKCE with code_challenge_method=S256 is required' }, { status: 400 })
+    }
+
     // Verify user credentials
     const { data: user } = await supabase
       .from('crm_users')
@@ -56,8 +61,8 @@ export async function POST(req: NextRequest) {
       code,
       client_id,
       redirect_uri,
-      code_challenge: code_challenge || null,
-      code_challenge_method: code_challenge_method || 'S256',
+      code_challenge,
+      code_challenge_method: 'S256',
       scope: scope || 'mcp:tools',
       user_id: user.id,
       expires_at: expiresAt.toISOString(),

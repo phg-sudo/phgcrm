@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
+import { safeEqual } from '@/lib/mcp-access'
 
 const BASE_URL = process.env.NEXTAUTH_URL || 'https://phgcrmv.vercel.app'
 
@@ -11,8 +12,10 @@ async function verifyMCPAuth(req: NextRequest): Promise<boolean> {
   const token = auth.replace('Bearer ', '').trim()
   if (!token) return false
 
-  // Legacy: static MCP_SECRET (for Claude Desktop / API usage)
-  if (process.env.MCP_SECRET && token === process.env.MCP_SECRET) return true
+  // Legacy: static MCP_SECRET (for Claude Desktop / API usage).
+  // It is FULL access (all tools, read and write) and has no scope. Keep it secret;
+  // read-only access must use an OAuth token with scope crm:read.
+  if (process.env.MCP_SECRET && safeEqual(token, process.env.MCP_SECRET)) return true
 
   // OAuth: verify token against database
   const { data } = await supabase
