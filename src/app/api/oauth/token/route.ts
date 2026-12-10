@@ -1,7 +1,8 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
-import { randomBytes, createHash } from 'crypto'
+import { randomBytes } from 'crypto'
+import { safeEqual, verifyPkceS256 } from '@/lib/mcp-access'
 
 function corsHeaders() {
   return {
@@ -29,7 +30,19 @@ export async function POST(req: NextRequest) {
       body = await req.json()
     }
 
-    const { grant_type, code, redirect_uri, client_id, client_secret, code_verifier } = body
+    const { grant_type, code, redirect_uri, client_id, code_verifier } = body
+
+    // client_secret may come in the body (client_secret_post) or a Basic header (client_secret_basic)
+    let client_secret = body.client_secret
+    const basic = req.headers.get('authorization') || ''
+    if (!client_secret && basic.startsWith('Basic ')) {
+      const decoded = Buffer.from(basic.slice(6), 'base64').toString()
+      const i = decoded.indexOf(':')
+      if (i >= 0) {
+        const raw = decoded.slice(i + 1)
+        try { client_secret = decodeURIComponent(raw) } catch { client_secret = raw }
+      }
+    }
 
     if (grant_type !== 'authorization_code') {
       return NextResponse.json({ error: 'unsupported_grant_type' }, { status: 400, headers: corsHeaders() })
@@ -50,6 +63,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'invalid_client' }, { status: 401, headers: corsHeaders() })
     }
 
+    // Clients that have a secret must present it
+    if (client.client_secret && !(typeof client_secret === 'string' && safeEqual(client_secret, client.client_secret))) {
+      return NextResponse.json({ error: 'invalid_client', error_description: 'Bad client credentials' }, { status: 401, headers: corsHeaders() })
+    }
+
     // Verify auth code
     const { data: authCode } = await supabase
       .from('oauth_codes')
@@ -68,30 +86,34 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'invalid_grant', error_description: 'Code expired' }, { status: 400, headers: corsHeaders() })
     }
 
-    // Verify PKCE if used
-    if (authCode.code_challenge && code_verifier) {
-      const verifierHash = createHash('sha256')
-        .update(code_verifier)
-        .digest('base64url')
-      if (verifierHash !== authCode.code_challenge) {
-        return NextResponse.json({ error: 'invalid_grant', error_description: 'PKCE verification failed' }, { status: 400, headers: corsHeaders() })
-      }
+    // redirect_uri must match the one the code was issued for
+    if (!redirect_uri || redirect_uri !== authCode.redirect_uri) {
+      return NextResponse.json({ error: 'invalid_grant', error_description: 'redirect_uri mismatch' }, { status: 400, headers: corsHeaders() })
     }
 
-    // Mark code as used
-    await supabase.from('oauth_codes').update({ used: true }).eq('id', authCode.id)
+    // PKCE (S256) is required. Codes stored without a challenge are refused.
+    if (authCode.code_challenge_method !== 'S256' || !verifyPkceS256(code_verifier, authCode.code_challenge)) {
+      return NextResponse.json({ error: 'invalid_grant', error_description: 'PKCE verification failed' }, { status: 400, headers: corsHeaders() })
+    }
+
+    // Mark code as used. Atomic: only one concurrent exchange can flip used false -> true.
+    const { data: claimed } = await supabase.from('oauth_codes').update({ used: true }).eq('id', authCode.id).eq('used', false).select('id')
+    if (!claimed || claimed.length !== 1) {
+      return NextResponse.json({ error: 'invalid_grant', error_description: 'Invalid or expired code' }, { status: 400, headers: corsHeaders() })
+    }
 
     // Issue access token
     const accessToken = randomBytes(32).toString('hex')
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) // 30 days
 
-    await supabase.from('oauth_tokens').insert({
+    const { error: insertError } = await supabase.from('oauth_tokens').insert({
       access_token: accessToken,
       client_id,
       user_id: authCode.user_id,
       scope: authCode.scope || 'mcp:tools',
       expires_at: expiresAt.toISOString(),
     })
+    if (insertError) throw new Error('Could not issue token')
 
     return NextResponse.json({
       access_token: accessToken,

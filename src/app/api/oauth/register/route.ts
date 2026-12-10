@@ -2,22 +2,31 @@ export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
 import { randomBytes } from 'crypto'
+import { normalizeScope, isSafeRedirectUri } from '@/lib/mcp-access'
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json()
 
+    const scope = normalizeScope(body.scope)
+    if (!scope) {
+      return NextResponse.json({ error: 'invalid_client_metadata', error_description: 'Unknown scope' }, { status: 400 })
+    }
+
     const clientId = 'claude-' + randomBytes(12).toString('hex')
     const clientSecret = randomBytes(32).toString('hex')
 
     const redirectUris: string[] = body.redirect_uris || []
+    if (!Array.isArray(redirectUris) || !redirectUris.every(isSafeRedirectUri)) {
+      return NextResponse.json({ error: 'invalid_redirect_uri', error_description: 'redirect_uris must be https or loopback http' }, { status: 400 })
+    }
 
     const { error } = await supabase.from('oauth_clients').insert({
       client_id: clientId,
       client_secret: clientSecret,
       redirect_uris: redirectUris,
       client_name: body.client_name || 'Claude.ai',
-      scopes: ['mcp:tools'],
+      scopes: scope.split(' '),
     })
 
     if (error) throw new Error(error.message)
@@ -27,6 +36,7 @@ export async function POST(req: NextRequest) {
       client_secret: clientSecret,
       redirect_uris: redirectUris,
       client_name: body.client_name || 'Claude.ai',
+      scope,
       grant_types: ['authorization_code'],
       response_types: ['code'],
       token_endpoint_auth_method: 'client_secret_post',
