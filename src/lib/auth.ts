@@ -2,8 +2,10 @@ import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import { supabase } from './supabase'
 import { cookies } from 'next/headers'
+import { requireSecret } from './mcp-access'
 
-const JWT_SECRET = process.env.NEXTAUTH_SECRET || 'phg-secret-change-me'
+// Lazy so `next build` works without the var; sign/verify fail closed when it is missing.
+const jwtSecret = () => requireSecret(process.env.NEXTAUTH_SECRET, 'NEXTAUTH_SECRET')
 const COOKIE_NAME = 'phg_session'
 
 export async function hashPassword(password: string) {
@@ -15,7 +17,7 @@ export async function verifyPassword(password: string, hash: string) {
 }
 
 export function createToken(userId: string) {
-  return jwt.sign({ userId }, JWT_SECRET, { expiresIn: '30d' })
+  return jwt.sign({ userId }, jwtSecret(), { expiresIn: '30d' })
 }
 
 export async function getSession() {
@@ -23,7 +25,7 @@ export async function getSession() {
     const cookieStore = cookies()
     const token = cookieStore.get(COOKIE_NAME)?.value
     if (!token) return null
-    const payload = jwt.verify(token, JWT_SECRET) as { userId: string }
+    const payload = jwt.verify(token, jwtSecret()) as { userId: string }
     const { data: user } = await supabase
       .from('crm_users')
       .select('id, email, name, role')

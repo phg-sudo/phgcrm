@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { verifyPkceS256, safeEqual } from './mcp-access.ts'
+import { verifyPkceS256, safeEqual, requireSecret, isBearerAuthorized } from './mcp-access.ts'
 
 const verifier = 'a'.repeat(43)
 const challenge = createHash('sha256').update(verifier).digest('base64url')
@@ -100,4 +100,18 @@ test('groupCounts: other is never under 5 and total under 5 shows nothing', () =
 test('groupCounts: a real value equal to the other label is mapped to unknown', () => {
   const r = groupCounts(Array(5).fill(OTHER_LABEL))
   assert.deepEqual(r, [{ group: 'unknown', count: 5 }])
+})
+
+test('requireSecret throws when unset or empty, returns value otherwise', () => {
+  assert.throws(() => requireSecret(undefined, 'X'), /X is not set/)
+  assert.throws(() => requireSecret('', 'X'), /X is not set/)
+  assert.equal(requireSecret('abc', 'X'), 'abc')
+})
+
+test('isBearerAuthorized fails closed when secret unset', () => {
+  assert.equal(isBearerAuthorized('Bearer undefined', undefined), false)
+  assert.equal(isBearerAuthorized('Bearer ', ''), false)
+  assert.equal(isBearerAuthorized(null, 's'), false)
+  assert.equal(isBearerAuthorized('Bearer wrong', 's'), false)
+  assert.equal(isBearerAuthorized('Bearer s', 's'), true)
 })

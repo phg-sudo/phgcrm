@@ -9,6 +9,18 @@ export function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(x, y)
 }
 
+// Fail closed: a secret env var that is unset or empty is an error, never a default.
+export function requireSecret(value: string | undefined, name: string): string {
+  if (!value) throw new Error(`${name} is not set`)
+  return value
+}
+
+// Check an "Authorization: Bearer <secret>" header. False when the secret is unset or empty.
+export function isBearerAuthorized(header: string | null | undefined, secret: string | undefined): boolean {
+  if (!secret || !header) return false
+  return safeEqual(header, `Bearer ${secret}`)
+}
+
 // PKCE S256: challenge must equal base64url(sha256(verifier)).
 // RFC 7636: verifier is 43-128 chars of [A-Za-z0-9-._~].
 export function verifyPkceS256(verifier: unknown, challenge: unknown): boolean {
