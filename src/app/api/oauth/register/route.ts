@@ -2,9 +2,15 @@ export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
 import { randomBytes } from 'crypto'
+import { checkRateLimit } from '@/lib/ratelimit'
 import { normalizeScope, isSafeRedirectUri } from '@/lib/mcp-access'
 
 export async function POST(req: NextRequest) {
+  const ip = req.headers.get('x-forwarded-for')?.split(',')[0] || req.headers.get('x-real-ip') || 'unknown'
+  // shortcut: in-memory per-instance limit, move to a shared store if abused
+  if (!checkRateLimit('register:' + ip).allowed) {
+    return NextResponse.json({ error: 'rate_limited' }, { status: 429, headers: { 'Retry-After': '900' } })
+  }
   try {
     const body = await req.json()
 
@@ -13,6 +19,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'invalid_client_metadata', error_description: 'Unknown scope' }, { status: 400 })
     }
 
+    const clientName = String(body.client_name || 'Claude.ai').slice(0, 100)
     const clientId = 'claude-' + randomBytes(12).toString('hex')
     const clientSecret = randomBytes(32).toString('hex')
 
@@ -25,7 +32,7 @@ export async function POST(req: NextRequest) {
       client_id: clientId,
       client_secret: clientSecret,
       redirect_uris: redirectUris,
-      client_name: body.client_name || 'Claude.ai',
+      client_name: clientName,
       scopes: scope.split(' '),
     })
 
@@ -35,7 +42,7 @@ export async function POST(req: NextRequest) {
       client_id: clientId,
       client_secret: clientSecret,
       redirect_uris: redirectUris,
-      client_name: body.client_name || 'Claude.ai',
+      client_name: clientName,
       scope,
       grant_types: ['authorization_code'],
       response_types: ['code'],
