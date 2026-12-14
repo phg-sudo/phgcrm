@@ -4,12 +4,13 @@ import { supabase } from '@/lib/supabase'
 // (and saving the refreshed token) when it is about to expire.
 // Returns null when Gmail/Calendar is not connected for that user.
 export async function getGoogleToken(userId: string): Promise<string | null> {
-  const { data: tokenRow } = await supabase
+  const { data: tokenRow, error } = await supabase
     .from('crm_settings')
     .select('value')
     .eq('user_id', userId)
     .eq('key', 'google_tokens')
     .single()
+  if (error) console.error('google_tokens read failed:', error.message)
   if (!tokenRow) return null
 
   let tokens: any
@@ -37,7 +38,7 @@ export async function getGoogleToken(userId: string): Promise<string | null> {
       if (refreshed.access_token) {
         tokens.access_token = refreshed.access_token
         tokens.expiry_date = Date.now() + refreshed.expires_in * 1000
-        await supabase.from('crm_settings').upsert(
+        const { error: saveError } = await supabase.from('crm_settings').upsert(
           {
             user_id: userId,
             key: 'google_tokens',
@@ -46,7 +47,9 @@ export async function getGoogleToken(userId: string): Promise<string | null> {
           },
           { onConflict: 'user_id,key' }
         )
+        if (saveError) console.error('google_tokens save failed:', saveError.message)
       } else {
+        console.error('google token refresh failed:', refreshed.error)
         return null
       }
     } catch {

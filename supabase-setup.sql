@@ -30,12 +30,14 @@ CREATE TABLE IF NOT EXISTS crm_settings (
   UNIQUE(user_id, key)
 );
 
--- Insert default admin user (password: phgadmin2026 — CHANGE THIS AFTER FIRST LOGIN)
--- Password hash for "phgadmin2026"
+-- Admin user. The password hash below is a placeholder that matches no password.
+-- Set the real password before first login: generate a bcrypt hash locally
+-- (node -e "console.log(require('bcryptjs').hashSync(process.argv[1],10))" '<new password>')
+-- then run: UPDATE crm_users SET password_hash = '<hash>' WHERE email = 'paul@investorsguidetojoy.com';
 INSERT INTO crm_users (email, name, password_hash, role)
 VALUES (
   'paul@investorsguidetojoy.com',
   'Paul H. Graham',
-  '$2b$10$rQnX8zRJCIlp8VqFnVv4/.5.X9WjFdPk3hkOJHJvfBBqSzqF5tGZK',
+  '!DISABLED-set-password-see-comment-above',
   'admin'
 ) ON CONFLICT (email) DO NOTHING;

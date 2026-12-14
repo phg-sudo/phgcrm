@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { verifySessionJwt } from '@/lib/session-jwt'
 
 const COOKIE_NAME = 'phg_session'
 const PUBLIC_PATHS = [
@@ -10,7 +11,7 @@ const PUBLIC_PATHS = [
   '/.well-known',
 ]
 
-export function middleware(req: NextRequest) {
+export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl
 
   // Allow public paths
@@ -24,10 +25,10 @@ export function middleware(req: NextRequest) {
     pathname.includes('.')
   ) return NextResponse.next()
 
-  // Check for session cookie
+  // Verify the session JWT signature and expiry (routes still call getSession for the user lookup)
   const token = req.cookies.get(COOKIE_NAME)?.value
 
-  if (!token || token.trim() === '') {
+  if (!token || !(await verifySessionJwt(token, process.env.NEXTAUTH_SECRET))) {
     const loginUrl = new URL('/login', req.url)
     loginUrl.searchParams.set('from', pathname)
     return NextResponse.redirect(loginUrl)
